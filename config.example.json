@@ -1,0 +1,44 @@
+{
+    "assume_one_if_no_number": true,
+    "buff_region": {
+        "h": 90,
+        "w": 900,
+        "x": 0,
+        "y": 0
+    },
+    "capture_fps": 8,
+    "click_through": false,
+    "clickthrough_hotkey": "f8",
+    "cooldown_hotkey": "f7",
+    "cooldown_seconds": 10.0,
+    "digits_dir": "digits",
+    "eclipse_active_colour": "#D580FF",
+    "eclipse_active_match_threshold": 0.8,
+    "eclipse_active_skill_template": "eclipse_active_skill.png",
+    "eclipse_active_template": "eclipse_active.png",
+    "eclipse_cooldown_colour": "#9a9ab0",
+    "eclipse_cooldown_template": "eclipse_cooldown.png",
+    "eclipse_match_threshold": 0.8,
+    "eclipse_ready_colour": "#FFD75E",
+    "eclipse_ready_template": "eclipse_ready.png",
+    "match_threshold": 0.8,
+    "number_offset": {
+        "h": 22,
+        "w": 26,
+        "x": 14,
+        "y": 18
+    },
+    "overlay_alpha": 0.85,
+    "overlay_scale": 1.0,
+    "overlay_x": 40,
+    "overlay_y": 40,
+    "shade_template": "template.png",
+    "skill_name": "Eclipse",
+    "skill_region": {
+        "h": 120,
+        "w": 900,
+        "x": 0,
+        "y": 900
+    },
+    "tesseract_cmd": ""
+}

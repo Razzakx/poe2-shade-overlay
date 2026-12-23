@@ -1,0 +1,11 @@
+config.json
+template.png
+eclipse_active.png
+digits/
+dist/
+build/
+share/
+debug/
+*.zip
+overlay.log
+__pycache__/

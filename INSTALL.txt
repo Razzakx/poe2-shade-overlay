@@ -1,0 +1,188 @@
+PoE 2 Shade + Eclipse Overlay — INSTALL
+=======================================
+
+What this is
+------------
+A small overlay for Path of Exile 2 (Shadow / Eclipse build) that shows:
+
+  SHADES: N          how many Shades you currently have (0-7)
+  ECLIPSE ACTIVE     Eclipse buff is up
+  ECLIPSE READY      full Glory, Eclipse ready to use
+  ECLIPSE %          Glory charging, approximate %
+
+It only reads pixels already on your screen. No game memory, no game
+files, no input/automation into the game. No Python needed — the .exe
+has everything bundled except Tesseract (step 2).
+
+This package includes saved settings: colours (including a
+colour per Shade count), READY/ACTIVE frame style, size, opacity and
+overlay position, plus his calibration (buff region, icon templates,
+digit templates). If your screen resolution / UI scale matches his,
+it may just work. If not, recalibrate — see "Calibration" below, it
+takes a few minutes and is done from the Settings window.
+
+
+1. Unzip
+--------
+Unzip PoE2ShadeOverlay-share.zip anywhere you like, e.g.
+  C:\Games\PoE2ShadeOverlay\
+Keep all the files together in that folder:
+  PoE2ShadeOverlay.exe   the program
+  config.json            settings + calibration 
+  template.png           Shade buff icon template
+  eclipse_active.png     Eclipse buff icon template
+  digits\                Shade number templates (1.png, 2.png, ...)
+  INSTALL.txt            this file
+Do not move the .exe out on its own — it reads config/templates from
+the folder it sits in.
+
+
+2. Install Tesseract OCR (one time, free) - ** ONLY INSTALL IF SHADE NUMBER COUNT DOESN'T WORK **
+-----------------------------------------
+Download and install Tesseract from the UB-Mannheim builds:
+  https://github.com/UB-Mannheim/tesseract/wiki
+Direct installer page:
+  https://digi.bib.uni-mannheim.de/tesseract/
+Install with default options (default folder
+C:\Program Files\Tesseract-OCR). You do NOT need to add it to PATH —
+the overlay finds it there automatically.
+Tesseract is only a fallback for reading the Shade number; the
+included digit templates do most of the work. Install it anyway so
+counts you have no template for still read correctly.
+
+
+3. Game settings
+----------------
+Path of Exile 2 must run in Windowed or Borderless (Windowed
+Fullscreen) mode. Exclusive fullscreen hides overlays and blocks
+screen reading — the overlay will not show or update.
+Also make sure the buff bar (top of screen) and your Eclipse skill
+icon are visible in your UI layout, since the overlay reads them.
+
+
+4. Run it
+---------
+Double-click PoE2ShadeOverlay.exe.
+
+First launch: Windows SmartScreen will probably warn "Windows
+protected your PC" because the exe is unsigned (home-built, not from
+a company). Click "More info" then "Run anyway".
+Antivirus may also flag it — PyInstaller-built exes and global-hotkey
+hooks are common false positives. If your AV quarantines it, allowlist
+the exe/folder. The source it was built from is overlay.py
+
+The overlay appears at a saved position. Drag it wherever
+you want — it remembers the position when you quit.
+Note: "Only show while Path of Exile 2 is focused" is ON in these
+settings, so the overlay hides when you alt-tab away and reappears
+when you click back into the game. That is normal, not a crash.
+
+System tray icon: a purple/gold icon bottom-right near the clock.
+Windows often hides new tray icons — click the ^ (up arrow) overflow
+button to find it; you can drag it out to keep it visible.
+  Right-click tray icon: Settings / Show-Hide overlay /
+                         Toggle click-through / Quit
+  Double-click tray icon: Settings
+
+Hotkeys:
+  F9  Settings
+  F8  Toggle click-through (clicks pass through to the game;
+      press F8 again to make the overlay clickable/draggable)
+
+Quit from the tray icon (right-click -> Quit). Position and settings
+are saved on quit.
+
+
+5. Settings
+-----------
+Open Settings via tray icon, F9, or right-clicking the overlay
+(click-through must be OFF for right-click — press F8 if needed).
+Everything applies live and saves automatically:
+  - overlay size/scale, width, overall opacity, background opacity
+  - colours: background, Shade text, colour per Shade count 0-7,
+    Eclipse ACTIVE / READY / charging text
+  - Eclipse READY and ACTIVE indication: whole background colour
+    OR a coloured frame/box around the panel (colour + thickness)
+  - "Only show while Path of Exile 2 is focused" toggle
+  - Settings window theme: System / Light / Dark
+  - Calibration buttons (next section)
+
+
+6. Calibration (only if counts/states are wrong on your screen)
+----------------------------------------------------------------
+Calibration depends on resolution and UI scale. If Shades always
+show 0/1, the number is wrong, or Eclipse state/% is off, recalibrate
+from Settings -> Calibration. Each button freezes a screenshot and
+asks you to drag a box:
+
+  Buff region     Drag a box around the whole buff-bar area at the
+                  top of the screen, wide enough for all your buffs
+                  and TALL enough to include the numbers UNDER the
+                  buff icons (extend ~30px below the icons — cutting
+                  the numbers in half is the #1 cause of wrong counts).
+  Shade icon      With Shades up, drag a tight box around the Shade
+                  buff icon only (not the number under it).
+  Eclipse buff    While Eclipse is ACTIVE, drag a tight box around
+                  the Eclipse buff icon in the buff bar.
+  Eclipse icon    Drag a tight box around the Eclipse skill icon,
+                  including its yellow Glory border, excluding the
+                  keybind label and neighbouring skills.
+  Digits 1-7      For each Shade count, get that exact count up,
+                  click the digit button, drag a tight box around
+                  just the number under the Shade icon. Digit
+                  templates from a different UI scale are the wrong
+                  size and will misread (classic symptom: 2 and 3
+                  swapped) — recalibrating digits fixes it.
+
+Tips: calibrate with the game in the resolution/UI scale you actually
+play at, and redo it if you change either. Settings/calibration save
+next to the exe automatically; no restart needed.
+
+
+7. Troubleshooting
+------------------
+Overlay not showing at all
+  - Is PoE 2 focused? "Only show while PoE 2 is focused" hides it
+    otherwise. Click into the game, or turn the toggle off in
+    Settings (tray icon -> Settings works while hidden).
+  - Game in exclusive fullscreen? Switch to Borderless/Windowed.
+  - Check the tray icon (under the ^ overflow) -> Show/Hide overlay.
+
+Can't click / right-click / drag the overlay
+  - Click-through is on. Press F8, or tray icon -> Toggle
+    click-through. Settings always opens from the tray icon / F9.
+
+F9 does nothing
+  - Another app may own F9, or the game is running as administrator
+    (then run the overlay as administrator too). The tray icon
+    always works regardless.
+
+Shade count wrong / stuck at 1 / impossible numbers
+  - Recalibrate digits 1-7 (section 6) and make sure the buff
+    region box includes the full number under the icon.
+  - Make sure Tesseract is installed (step 2) as OCR fallback.
+
+Eclipse READY too early / % looks off
+  - Recalibrate the Eclipse icon with a tight box including the
+    yellow border. READY only shows at 100% Glory by design.
+
+Antivirus deleted/blocked the exe
+  - False positive (unsigned PyInstaller exe + hotkey hook).
+    Allowlist the folder in your AV and re-unzip.
+
+Still stuck?
+  - Look at overlay.log next to the exe — it records startup,
+    tray and hotkey status. Running the exe with --debug from a command
+    prompt (PoE2ShadeOverlay.exe --debug) prints live detection
+    values and saves debug\ crops, which pinpoint calibration
+    problems quickly.
+
+
+Notes
+-----
+- Screen-reading only; no game memory/files/input.
+- Settings and calibration live in config.json next to the exe.
+  Back that file up if you tune things to your liking; deleting it
+  resets to defaults and you would need to recalibrate.
+- To uninstall: quit from the tray, delete the folder. Tesseract
+  can be uninstalled separately from Windows Settings if you want.
