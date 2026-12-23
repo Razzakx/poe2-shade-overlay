@@ -9,3 +9,7 @@ debug/
 *.zip
 overlay.log
 __pycache__/
+!defaults/template.png
+!defaults/eclipse_active.png
+!defaults/digits/
+!defaults/digits/*.png
