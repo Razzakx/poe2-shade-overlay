@@ -1,6 +1,13 @@
 PoE 2 Shade + Eclipse Overlay — INSTALL
 =======================================
 
+*** NO PYTHON NEEDED ***
+Download PoE2ShadeOverlay.exe from GitHub Releases:
+  https://github.com/Razzakx/poe2-shade-overlay/releases
+Install Tesseract only (step 2), then run the exe.
+Do NOT install Python — it is only for developers building
+the exe from source, never for running it.
+
 What this is
 ------------
 A small overlay for Path of Exile 2 (Shadow / Eclipse build) that shows:
@@ -8,13 +15,13 @@ A small overlay for Path of Exile 2 (Shadow / Eclipse build) that shows:
   SHADES: N          how many Shades you currently have (0-7)
   ECLIPSE ACTIVE     Eclipse buff is up
   ECLIPSE READY      full Glory, Eclipse ready to use
-  ECLIPSE %          Glory charging, approximate %
+  ECLIPSE 62%        Glory charging, approximate %
 
 It only reads pixels already on your screen. No game memory, no game
 files, no input/automation into the game. No Python needed — the .exe
 has everything bundled except Tesseract (step 2).
 
-This package includes saved settings: colours (including a
+This package includes Stephane's saved settings: colours (including a
 colour per Shade count), READY/ACTIVE frame style, size, opacity and
 overlay position, plus his calibration (buff region, icon templates,
 digit templates). If your screen resolution / UI scale matches his,
@@ -22,22 +29,30 @@ it may just work. If not, recalibrate — see "Calibration" below, it
 takes a few minutes and is done from the Settings window.
 
 
-1. Unzip
---------
-Unzip PoE2ShadeOverlay-share.zip anywhere you like, e.g.
+1. Download the exe (no Python)
+--------------------------------
+Download PoE2ShadeOverlay.exe from GitHub Releases:
+  https://github.com/Razzakx/poe2-shade-overlay/releases
+Put it in its own folder anywhere you like, e.g.
   C:\Games\PoE2ShadeOverlay\
+The exe alone is enough — Stephane's settings/calibration are
+baked in and seed automatically on first run.
+(If Stephane sent you PoE2ShadeOverlay-share.zip instead, unzip
+it to that folder — same result, files included.)
 Keep all the files together in that folder:
   PoE2ShadeOverlay.exe   the program
-  config.json            settings + calibration 
+  config.json            settings + calibration (Stephane's)
   template.png           Shade buff icon template
   eclipse_active.png     Eclipse buff icon template
   digits\                Shade number templates (1.png, 2.png, ...)
   INSTALL.txt            this file
-Do not move the .exe out on its own — it reads config/templates from
-the folder it sits in.
+Keep the files together. (The exe also has Stephane's calibration
+baked in as defaults: run it alone in an empty folder and it seeds
+config.json/templates/digits on first run. It never overwrites
+existing files, so your recalibration/settings are safe.)
 
 
-2. Install Tesseract OCR (one time, free) - ** ONLY INSTALL IF SHADE NUMBER COUNT DOESN'T WORK **
+2. Install Tesseract OCR (one time, free)
 -----------------------------------------
 Download and install Tesseract from the UB-Mannheim builds:
   https://github.com/UB-Mannheim/tesseract/wiki
@@ -69,9 +84,10 @@ protected your PC" because the exe is unsigned (home-built, not from
 a company). Click "More info" then "Run anyway".
 Antivirus may also flag it — PyInstaller-built exes and global-hotkey
 hooks are common false positives. If your AV quarantines it, allowlist
-the exe/folder. The source it was built from is overlay.py
+the exe/folder. The source it was built from is overlay.py; ask
+Stephane if you want it.
 
-The overlay appears at a saved position. Drag it wherever
+The overlay appears at Stephane's saved position. Drag it wherever
 you want — it remembers the position when you quit.
 Note: "Only show while Path of Exile 2 is focused" is ON in these
 settings, so the overlay hides when you alt-tab away and reappears
@@ -88,7 +104,7 @@ Hotkeys:
   F9  Settings
   F8  Toggle click-through (clicks pass through to the game;
       press F8 again to make the overlay clickable/draggable)
-
+  F7  legacy timer (ignore — Eclipse has no cooldown)
 Quit from the tray icon (right-click -> Quit). Position and settings
 are saved on quit.
 
@@ -172,7 +188,8 @@ Antivirus deleted/blocked the exe
 
 Still stuck?
   - Look at overlay.log next to the exe — it records startup,
-    tray and hotkey status. Running the exe with --debug from a command
+    tray and hotkey status. Send Stephane that file plus what you
+    see on screen. Running the exe with --debug from a command
     prompt (PoE2ShadeOverlay.exe --debug) prints live detection
     values and saves debug\ crops, which pinpoint calibration
     problems quickly.
