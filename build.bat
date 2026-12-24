@@ -16,7 +16,8 @@ if errorlevel 1 goto :fail
 
 echo.
 echo Done: %CD%\dist\PoE2ShadeOverlay.exe
-echo Copy the exe into your existing overlay folder (next to config.json,
+echo Close any running overlay first (tray icon -^> Quit), then copy
+echo the exe into your existing overlay folder (next to config.json,
 echo template.png, eclipse_active.png and digits\) and double-click it.
 echo Your calibration carries over - do NOT delete config.json/templates.
 echo.

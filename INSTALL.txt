@@ -2,7 +2,9 @@ PoE 2 Shade + Eclipse Overlay — INSTALL
 =======================================
 
 *** NO PYTHON NEEDED ***
-Download PoE2ShadeOverlay.exe from GitHub Releases:
+Download PoE2ShadeOverlay-Setup-<version>.exe (installer,
+recommended) or the portable PoE2ShadeOverlay.exe from
+GitHub Releases:
   https://github.com/Razzakx/poe2-shade-overlay/releases
 Install Tesseract only (step 2), then run the exe.
 Do NOT install Python — it is only for developers building
@@ -29,11 +31,14 @@ it may just work. If not, recalibrate — see "Calibration" below, it
 takes a few minutes and is done from the Settings window.
 
 
-1. Download the exe (no Python)
+1. Download the installer or exe (no Python)
 --------------------------------
-Download PoE2ShadeOverlay.exe from GitHub Releases:
+Download PoE2ShadeOverlay-Setup-<version>.exe from GitHub
+Releases and run it (per-user install, Start Menu shortcut,
+uninstaller; no admin needed):
   https://github.com/Razzakx/poe2-shade-overlay/releases
-Put it in its own folder anywhere you like, e.g.
+Or download the portable PoE2ShadeOverlay.exe instead and
+put it in its own folder anywhere you like, e.g.
   C:\Games\PoE2ShadeOverlay\
 The exe alone is enough — Stephane's settings/calibration are
 baked in and seed automatically on first run.
@@ -203,3 +208,130 @@ Notes
   resets to defaults and you would need to recalibrate.
 - To uninstall: quit from the tray, delete the folder. Tesseract
   can be uninstalled separately from Windows Settings if you want.
+
+v1.2.0 (2026-12-24): RELEASE. Stephane's current settings are
+the defaults for everyone: first run seeds his config, templates
+(incl. all seven auto-hide windows) and digits 1-7 automatically.
+Upgrading never overwrites your existing config.json/templates.
+Download PoE2ShadeOverlay-Setup-1.2.0.exe from GitHub Releases
+and run it. No Python needed; install Tesseract (step 2) only.
+
+Updates: Settings > General > Check for updates. If a newer
+version exists you are asked Update now / Later - nothing
+installs without Update now. Update now downloads the installer
+from GitHub, runs it (settings preserved) and restarts the app.
+On failure the GitHub Releases page opens instead.
+
+v1.1.16-debug: READY flash ordering fix (paint flash before
+sound, sound pre-synthesized/cached/async, UI/debug pause
+during flash). Run: py overlay.py --debug (startup must say
+1.1.16-debug). Do not build/tag until debug works in game.
+
+v1.1.15-debug: Void Implosion + Eclipse Shadow Surge READY
+sounds, bright outer READY flash border (default ON).
+Run from source first: py overlay.py --debug (startup must say
+1.1.15-debug). Settings > Eclipse: pick the new sounds in the
+READY sound dropdown (Test sound to hear), flash toggle +
+Test flash + duration/thickness/colour. Do not build/tag
+until debug works.
+
+v1.1.14-debug: per-Shade opacity sliders, no default colour.
+Run from source first: py overlay.py --debug (startup must say
+1.1.14-debug). Settings > Shades has an opacity slider beside
+each Shade colour 0-7 (1.00 full, 0.00 fades into panel;
+dragging previews live, release saves). "Shade text (default)"
+is gone - Shades = 0 colour is the fallback. Do not build/tag
+until debug works.
+
+v1.1.13-debug: no digit-0 calibration (0 Shades = no icon).
+Run from source first: py overlay.py --debug (startup must say
+1.1.13-debug). Settings > Calibration, digit status/warnings and
+--calibrate digit cover digits 1-7 only; there is no
+"Calibrate digit 0" button. Do not build/tag until debug works.
+
+v1.1.12-debug: digit 7 auto-learns, no pausing to calibrate.
+Run from source first: py overlay.py --debug (startup must say
+1.1.12-debug). Just play: 3 consistent OCR reads at 7 Shades
+save digits/7.png automatically (log: AUTO-LEARNED digit 7).
+Settings > Calibration then shows 7 calibrated. Manual
+calibration still available. Do not build/tag until debug works.
+
+v1.1.11-debug: digit 7 missing fix (7 Shades showed as 2).
+Run from source first: py overlay.py --debug (startup must say
+1.1.11-debug). Settings (F9) > Calibration shows calibrated/
+missing digits 0-7 with a button per digit. Get 7 Shades up,
+click "Calibrate digit 7", drag a tight box on the 7 under the
+Shade icon. Startup/debug warn until 7 is calibrated; OCR
+arbitrates meanwhile. Do not build/tag until debug works.
+
+v1.1.10-debug: pulse/flash removed, frame + drag fixes.
+Run from source first: py overlay.py --debug (startup must say
+1.1.10-debug). No pulse/flash settings or READY animation (sound,
+colour, frame stay). Background now fits inside the frame with
+wider padding. Dragging the overlay no longer makes it disappear.
+Do not build/tag until debug works.
+
+v1.1.9-debug: strong READY pulse/flash.
+Run from source first: py overlay.py --debug (startup must say
+1.1.9-debug). Settings -> Eclipse: Pulse style dropdown
+(Pulse/Flash) + Test pulse button; 3 clear cycles. Shade text
+colour is now on the Shades tab; Auto-hide tab no longer shows
+heuristic controls. Do not build/tag until debug works.
+
+v1.1.8-debug: Settings tidy-up.
+Run from source first: py overlay.py --debug (startup must say
+1.1.8-debug). Settings now has tabs: Display / Eclipse / Shades /
+Auto-hide / Calibration / General. Bigger window + larger text;
+drag the window bigger/smaller and the text scales with it.
+Do not build/tag until debug works.
+
+v1.1.7-debug: four new READY sounds.
+Run from source first: py overlay.py --debug (startup must say
+1.1.7-debug). Settings READY sound dropdown: Chime, Ding, Low,
+Whoosh, Shadow Whisper, Blade Unsheathe, Deep Gong, Power-Up.
+Test each with Test sound. Do not build/tag until debug works.
+
+v1.1.5-debug: faster auto-hide + Shade detection.
+Run from source first: py overlay.py --debug (startup must say
+1.1.5-debug, speed line capture_fps=20 ui_check_interval=0.06s).
+Inventory hide should now be near-instant (~0.1s, was ~1s);
+Shade count updates at 20fps. Settings sliders: Capture FPS
+(5-30) and UI check interval. Do not build/tag until debug works.
+
+v1.1.4-debug: template-only auto-hide + F10 persists + whoosh.
+Run from source first: py overlay.py --debug (startup must say
+1.1.4-debug). Auto-hide now triggers ONLY on calibrated UI
+template matches; the heuristic panel score (gameplay scored
+~0.98) is an experimental Settings opt-in, default OFF. F10
+force-show persists until F10 again. New READY sound "whoosh"
+in the Settings sound dropdown (Chime/Ding/Low/Whoosh); Test
+plays the selected sound. Do not build/tag until debug works.
+
+v1.1.3-debug: config repair + startup visible + UI auto-hide.
+Run from source first: py overlay.py --debug (startup must say
+1.1.3-debug). Overlay starts visible; placeholder-derived settings
+are auto-restored from defaults (logged, backup saved). Test:
+Eclipse READY at full Glory, inventory/stash/tree/map/character/Last Bastion/Hire Units auto-hide,
+F10 hide/show. Do not build/tag until debug works in game.
+
+v1.1.1-debug: READY chime/pulse + calibration/Settings fixes.
+Run from source first: py overlay.py --debug (startup must say
+1.1.1-debug). Test READY sound/pulse, UI-template calibration,
+and that Settings comes back after calibration (save or Esc).
+Do not build/tag a release until debug mode works in game.
+
+v1.1.0 new stuff
+----------------
+F10 = show/hide overlay (manual override; F8 click-through,
+F9 Settings). Eclipse READY plays a sound (Settings -> Eclipse
+READY alert: on/off, volume, chime/ding/low/whoosh dropdown, Test) and pulses a
+frame once - both default ON, fire only when Eclipse becomes
+READY. Overlay auto-hides while a game UI window (inventory,
+stash, tree, map...) is open (default ON; Settings slider tunes
+it - raise threshold if it hides in dark maps, lower if UI
+windows don't hide it; F10 forces show). Settings -> Updates:
+check GitHub for a newer release (notify only), optional
+check-on-startup, Start with Windows toggle.
+Installer version: PoE2ShadeOverlay-Setup-1.1.0.exe installs
+per-user with Start Menu shortcut + uninstaller; portable exe
+works the same without installing.

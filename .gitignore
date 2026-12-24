@@ -1,15 +1,25 @@
-config.json
-template.png
-eclipse_active.png
-digits/
-dist/
-build/
-share/
-debug/
+# Personal calibration/settings next to the exe - NOT committed.
+# (defaults/default_config.json IS committed: it is the shared
+# program default, captured by capture-defaults.bat.)
+/config.json
+/template.png
+/eclipse_active.png
+/eclipse_ready.png
+/eclipse_cooldown.png
+/eclipse_active_skill.png
+/ui_*.png
+/digits/*.png
+!/digits/.gitkeep
+
+# Build / share output
+/dist/
+/build/
+/share/
 *.zip
-overlay.log
+*.spec.bak
 __pycache__/
-!defaults/template.png
-!defaults/eclipse_active.png
-!defaults/digits/
-!defaults/digits/*.png
+
+# Runtime
+overlay.log
+debug/
+screenshot.png

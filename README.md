@@ -4,8 +4,11 @@
 
 **Just want to use the overlay? Do NOT install Python.**
 
-1. Download **`PoE2ShadeOverlay.exe`** from
-   [GitHub Releases](https://github.com/Razzakx/poe2-shade-overlay/releases).
+1. Download **`PoE2ShadeOverlay-Setup-<version>.exe`** (installer,
+   recommended) or the portable **`PoE2ShadeOverlay.exe`** from
+   [GitHub Releases](https://github.com/Razzakx/poe2-shade-overlay/releases)
+   and run it. No Python, no `build.bat` — GitHub builds both files
+   automatically for every release tag.
 2. Install **Tesseract OCR** only (free, one time):
    https://github.com/UB-Mannheim/tesseract/wiki — default options,
    no PATH setup needed.
@@ -43,8 +46,8 @@ A small Windows overlay that shows:
     Glory bar around the skill icon. READY indication style is your
     choice (Settings → Colours → **Eclipse READY indication**):
     **Background colour** (default — the whole panel stays in the
-    READY colour while ready, or a brief flash if "Keep READY
-    background colour…" is off) or **Frame around panel** — the panel
+    READY colour while ready, or the normal background if "Keep
+    READY background colour…" is off) or **Frame around panel** — the panel
     background stays normal and a solid box/frame in your chosen
     **READY frame colour** (default gold) and **thickness** appears
     around the panel edge while READY and disappears otherwise.
@@ -155,8 +158,8 @@ and saves to `config.json`:
   the Eclipse READY picker): the panel stays in the READY colour
   until Eclipse leaves READY — background opacity still applies,
   and text flips to contrasting black/white when the panel is at
-  least half-opaque so it stays readable on bright gold. Off = the
-  old brief flash only.
+  least half-opaque so it stays readable on bright gold. Off =
+  normal background while READY.
 - **Eclipse READY indication**: **Background colour** (above) or
   **Frame around panel** — normal panel background plus a solid
   frame/box around the panel edge while READY only, with
@@ -641,8 +644,8 @@ py overlay.py
   colour detection is calibrated).
 - **F8** = toggle click-through (Windows): clicks pass through the overlay
   into the game. Toggle it back off with F8 to drag the window again.
-- Capture runs at 8 fps by default (`capture_fps` in config) to keep CPU
-  low — plenty for buff/Glory watching.
+- Capture runs at 20 fps by default (`capture_fps`, Settings slider
+  5-30) for fast Shade/Eclipse updates.
 
 Hotkeys, overlay position/scale/opacity, thresholds: all in `config.json`
 (see `config.example.json` for a pristine copy).
@@ -725,3 +728,338 @@ digits).
   the buff bar. If that icon animates/pulses or has a duration sweep,
   match scores may dip — lower `eclipse_active_match_threshold` if ACTIVE
   drops out, raise it if it false-triggers on other buffs.
+
+## v1.2.0 (2026-12-24): release — Stephane's settings are the defaults
+
+First release build. Stephane confirmed everything works in game.
+His current settings/calibration (colours, per-Shade colours +
+opacities, READY flash/sound, size/opacity/position, buff/Eclipse
+regions, all seven auto-hide templates + regions, digit templates
+1-7) are baked into `defaults/` and seed automatically on first
+run for everyone who downloads it. Existing `config.json`/
+templates are never overwritten on upgrade. Maintainer release:
+commit, then tag `v1.2.0` and push the tag — GitHub Actions builds
+`PoE2ShadeOverlay.exe` + `PoE2ShadeOverlay-Setup-1.2.0.exe` and
+attaches both to the GitHub Release. Users download the Setup exe
+from Releases; no Python needed (Tesseract only).
+
+Updates: Settings > General > **Check for updates** (or the startup check toggle). If a newer GitHub release exists you're asked **Update now / Later** — nothing downloads or installs without Update now. Update now downloads the Setup installer from GitHub Releases, runs it quietly (settings/calibration preserved), and restarts the app. Any failure opens the Releases page instead.
+
+## v1.1.16-debug (2026-12-24): READY flash/sound ordering fix
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.16-debug`; verify in game BEFORE building/tagging.
+In game the READY display hung then appeared with no flash:
+synthesis ran on the Tk thread, nothing forced a paint, and
+UI-check/debug work starved the flash animation. Now the READY
+sound is pre-synthesized at startup/Settings change and cached,
+playback+synthesis are fully off-thread, READY text + flash are
+painted (update_idletasks) before sound starts, and UI checks /
+debug PNG writes pause while the flash runs.
+
+## v1.1.15-debug (2026-12-24): deep READY sounds + outer flash border
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.15-debug`; verify in game BEFORE building/tagging.
+READY sound dropdown gains Void Implosion (1.3s suck-in into a
+sub burst) and Eclipse Shadow Surge (1.5s dark surge into a low
+minor hit), synthesized in code matching the auditioned samples
+(no WAV files shipped); volume/Test apply. New READY flash
+(default ON): a bright outer glow band flashes around the
+existing border/panel a few times then fades when Eclipse
+becomes READY; layout reserves the band so nothing jumps.
+Settings > Eclipse: flash toggle, Test flash, duration,
+thickness and colour sliders/picker. Static READY frame/panel
+unchanged underneath.
+
+## v1.1.14-debug (2026-12-24): per-Shade opacity sliders
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.14-debug`; verify in game BEFORE building/tagging.
+Settings > Shades: an opacity slider (0.00-1.00, default 1.00)
+beside each Shade colour 0-7 (`shade_opacities` in config.json).
+Tk text has no alpha, so the colour blends toward the panel
+background - 0.00 fades into the panel. Dragging previews that
+count on the overlay live; releasing saves. The separate
+"Shade text (default)" colour setting is removed: the
+Shades = 0 colour is now the fallback/default colour, and an
+old `shade_colour` key in config.json is dropped on load.
+
+## v1.1.13-debug (2026-12-24): no digit-0 calibration
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.13-debug`; verify in game BEFORE building/tagging.
+Removed the "Calibrate digit 0" option entirely: 0 Shades means
+no Shade icon and no zero is displayed. Settings > Calibration,
+digit status, startup/debug warnings and `--calibrate digit`
+now cover digits 1-7 only (a stray `digits/0.png` is ignored).
+
+## v1.1.12-debug (2026-12-24): digit 7 auto-learns (no pausing)
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.12-debug`; verify in game BEFORE building/tagging.
+7 Shades is too brief to pause and calibrate digit 7 by hand, so
+missing digit templates now auto-learn: 3 consistent OCR reads of
+7 within 15s (mutually similar digit crops, plus a 7-shape check -
+wide top bar, no bottom bar - rejecting 1/2 confusions) save
+`digits/7.png` automatically and log `AUTO-LEARNED digit 7`.
+Never overwrites an existing template; Settings > Calibration
+status then shows 7 calibrated. Manual calibration still works.
+
+## v1.1.11-debug (2026-12-24): digit 7 missing (7 showed as 2)
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.11-debug`; verify in game BEFORE building/tagging.
+Bundled defaults ship digit templates 1-6 only, so 7 Shades
+force-matched the closest template and showed as 2. Settings (F9)
+> Calibration now lists calibrated/missing digits 0-7 with a
+per-digit "Calibrate digit N" button each; startup and --debug
+warn while a needed digit is missing. While templates are
+incomplete, OCR arbitrates over a template force-match. Fix:
+get 7 Shades up, Settings > Calibration > "Calibrate digit 7",
+drag a tight box on the 7 under the Shade icon (or
+`py overlay.py --calibrate digit 7`).
+
+## v1.1.10-debug (2026-12-24): pulse/flash removed, frame + drag fixes
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.10-debug`; verify in game BEFORE building/tagging.
+READY **pulse/flash removed entirely** (Stephane disliked both):
+no Settings toggle/dropdown/Test button, no READY animation, old
+`ready_pulse_*` config keys are dropped on load and never written
+back. READY sound, colour and frame stay (static while READY).
+**Frame/background:** panel padding widened, a configured width is
+now the panel width with the frame band added outside it, and the
+background window is inset to the panel rect so the background
+fits inside the frame instead of sticking out past it.
+**Drag fix:** clicking/dragging the overlay takes foreground focus
+from PoE 2, so it used to hide mid-drag ("poe-not-focused") and
+stay invisible until PoE refocused. While dragging, for 2s after
+release, or while the overlay has focus it now stays visible, and
+it redraws/lifts on release. v1.1.9 cleanups kept (Shade text
+colour on Shades tab, no heuristic controls on Auto-hide).
+
+## v1.1.9-debug (2026-12-24): strong READY pulse/flash + Settings cleanup
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.9-debug`; verify in game BEFORE building/tagging.
+READY pulse redesigned (old one barely noticeable): **3 clear
+cycles** over the pulse-seconds duration - background blends fully
+to the READY colour and goes solid at each peak, frame thickens to
+the full reserved band and brightens toward white, panel/text
+scale-bounces ~9%, overall opacity boosts at peaks. Settings ->
+Eclipse -> **Pulse style** dropdown: **Pulse** (smooth strong
+swell) or **Flash** (hard on/off square wave, no fade), plus a
+**Test pulse** button that plays the selected style on the overlay
+immediately, even with Settings open. Toggle/duration/colours
+still apply. Also: Shade text colour moved to the **Shades** tab;
+Auto-hide tab heuristic controls/text removed (backend stays
+default OFF; calibration buttons/status, template threshold and
+check speed remain).
+
+## v1.1.8-debug (2026-12-24): Settings tidy-up
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.8-debug`; verify in game BEFORE building/tagging.
+Settings reorganized into tabs: **Display** (size/opacity/colours),
+**Eclipse** (READY sound dropdown/volume/Test, pulse, ACTIVE/READY
+colours + indication), **Shades** (detection speed, per-count
+colours), **Auto-hide** (toggle, thresholds, check speed, live
+status, 7 window calibration buttons with calibrated status),
+**Calibration** (buff/Shade/Eclipse templates + digit), **General**
+(PoE-only, tray, theme, updates/startup, restore defaults). Every
+existing setting kept, config unchanged. Window is bigger
+(840x880, resizable, scrollable), base font 12pt / headings 14pt,
+and text scales proportionally as you resize the window
+(clamped 10-20pt base, debounced).
+
+## v1.1.7-debug (2026-12-24): four new READY sounds
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.7-debug`; verify in game BEFORE building/tagging.
+Settings -> Eclipse READY alert -> READY sound dropdown now has
+eight sounds: Chime, Ding, Low, Whoosh, **Shadow Whisper**,
+**Blade Unsheathe**, **Deep Gong**, **Power-Up** (the four
+auditioned samples Stephane picked). All synthesized in code,
+deterministic, no WAV files shipped; volume slider + Test sound
+apply to each. Config values: `shadow_whisper`,
+`blade_unsheathe`, `deep_gong`, `power_up`.
+
+## v1.1.5-debug (2026-12-24): faster auto-hide + Shade detection
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.5-debug` and log `speed: capture_fps=20 tick=50ms
+ui_check_interval=0.06s ui_hide_confirm=1`; verify in game
+BEFORE building/tagging. Stephane confirmed 1.1.4 (F10,
+Eclipse, Shade count, inventory auto-hide) but reported ~1s
+hide delay.
+
+- **Auto-hide latency ~1s -> ~110ms worst case:** UI check
+  0.25s -> 0.06s (Settings slider), hide on the FIRST confident
+  template match (show still needs 2 closed reads, anti-flicker),
+  and only each template's small search ROI is grabbed - no
+  full-screen capture or panel score unless the experimental
+  heuristic is on or a region is missing. Synthetic profile:
+  ROI match 0.65ms vs full-frame 179ms at 2560x1440.
+- **Shade detection faster:** capture 8 -> 20 fps (Settings
+  slider 5-30, live), so the 2-read anti-flicker confirm is
+  ~50-100ms instead of ~250ms. Grayscale cached template
+  matching (15.8ms -> 6.6ms synthetic buff bar), digit
+  templates cached instead of re-read from disk every tick,
+  deadline scheduling so effective fps matches the setting.
+  Debug line logs capture_fps/tick_ms/shade_ms/ui_check_ms.
+- **Migration:** exact old defaults (capture_fps 8,
+  ui_check_interval_seconds 0.25) in an existing config are
+  upgraded on load (logged); tuned values are kept.
+
+## v1.1.4-debug (2026-12-24): template-only auto-hide, F10 persists, whoosh
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.4-debug`; verify in game BEFORE building/tagging.
+
+- **Heuristic auto-hide OFF by default:** Stephane's log showed
+  ordinary gameplay scoring ui_score 0.946-0.991 (threshold
+  0.60), so the overlay hid permanently and only Settings showed
+  it. Auto-hide now triggers ONLY on a calibrated UI template
+  match (inventory/stash/tree/map/character/Last Bastion/Hire Units header, tight box on a fixed
+  header/title element). No templates calibrated = auto-hide
+  does nothing. The heuristic is an explicit Settings opt-in
+  ("Experimental: also hide on heuristic panel score", default
+  OFF, `ui_heuristic_enabled`); ui_score is still logged.
+  Existing configs keep `hide_when_ui_open` as-is and get
+  heuristic OFF automatically.
+- **F10 force-show persists** until F10 again; PoE focus changes
+  never clear it (in game PoE is always foreground, so the old
+  focus-clear instantly undid every show). Startup still
+  visible/auto. Cycle: auto -> force hide/show -> auto.
+- **New READY sound "whoosh":** synthesized filtered-noise sweep
+  (generated WAV, no files), volume applies. Sound selection is
+  now a **dropdown** in Settings (Chime/Ding/Low/Whoosh), saves
+  live, Test plays the selected sound. Default unchanged
+  (existing config value wins).
+
+## v1.1.3-debug (2026-12-24): config repair, startup visible, UI auto-hide chain
+
+Debug-first: run `py overlay.py --debug`, startup must say
+`1.1.3-debug`; verify in game BEFORE building/tagging.
+
+- **Placeholder-derived config repair:** the 1.1.1 zip overwrote
+  `config.json`; re-saving/recalibrating over it left placeholder
+  values (`eclipse_icon_region` 1904,1350,72x77 instead of the
+  calibrated 1909,1358,62x62, alpha 0.85/bg 1.0 instead of
+  0.65/0.75), so full Glory read ~11% charging. On startup, a
+  marker-less config with a placeholder signature has ONLY its
+  placeholder-valued fields restored from
+  `defaults/default_config.json` (each logged, original backed up
+  to `config.pre-restore-backup.json`, migration marker stamped).
+  Legit custom configs are preserved. Settings -> Calibration ->
+  **Restore my default settings** force-restores defaults
+  (UI-template calibration preserved).
+- **Eclipse arc rescue:** a loose/offset icon box no longer kills
+  the full-Glory reading (near-square sub-crop search accepts only
+  an essentially complete arc; partial Glory is not inflated).
+- **Starts visible:** F10/manual visibility is session-only and
+  never saved; overlay always starts visible, PoE-only/UI
+  auto-hide resume once PoE 2 is first focused. Toggling F10 back
+  from hidden returns to auto; force-show clears on PoE focus.
+- **UI auto-hide chain (inventory/stash/tree/map/character/Last Bastion/Hire Units + heuristic):**
+  scores only evaluated while PoE 2 is foreground (a dark desktop
+  scored 0.884); heuristic is region-max so a right-side inventory
+  panel triggers; template files reload on change without
+  relaunch; lost search region falls back to full-frame search;
+  grayscale template matching; startup logs each UI template's
+  file/size/region/status; `--debug` logs `ui check:` scores and
+  every visibility change with reason
+  (manual/poe/ui/settings/startup); Settings shows live
+  ui_score/template scores/reason and per-template calibrated
+  status.
+
+## v1.1.1-debug (2026-12-24): READY cue + calibration/Settings fixes
+
+Debug-first: run `py overlay.py --debug`, confirm the startup line
+says `1.1.1-debug`, and verify in game BEFORE building/tagging a
+release. Fixes: READY pulse argument was dropped in
+`apply_overlay_style` (pulse never drawn); READY sound used
+`SND_MEMORY|SND_ASYNC` and its WAV bytes were freed before playback
+(now sync-in-thread, logged); calibration screenshot raced the
+Settings withdraw and the capture tick could re-show the overlay
+over the calibration screen (now 400ms settle + tick paused);
+Settings was left withdrawn after calibration and reopening only
+lifted it (now deiconified/restored on finish AND cancel; Close
+button clears the window reference). Debug log lines:
+`eclipse transition: X -> ready`, `Eclipse READY cue fired`,
+`READY sound: playing/finished`, `READY pulse start`,
+`calibration start/finish`, `Settings window opened/closed/reopened`.
+
+## v1.1.0 (2026-12-23): F10, READY sound/pulse, UI auto-hide, updates, installer
+
+- **F10 show/hide** (also tray/right-click Show/Hide): manual override
+  beats PoE-only visibility and UI auto-hide until toggled back.
+  Settings open always shows the overlay so controls stay reachable.
+  F8 = click-through, F9 = Settings.
+- **Eclipse READY sound** (Settings → Eclipse READY alert, default ON):
+  generated tone (chime/ding/low/whoosh, dropdown), volume slider, Test button. Fires
+  once on transition into READY only (2s cooldown), never repeats
+  while READY. No sound files; Windows winsound.
+- **Eclipse READY pulse** (default ON): frame pulses once (~0.9s,
+  slider) on transition into READY, in both bg and frame styles.
+- **Hide when a game UI window is open** (default ON): inventory,
+  stash, passive tree, atlas/map, character, vendor, settings.
+  Heuristic: fraction of sampled screen cells that are flat dark
+  panel vs textured world (`ui_panel_score`), threshold default
+  0.60, 2-read hysteresis. **Limitation:** very dark flat maps /
+  loading screens can false-positive; if it hides during gameplay
+  raise Settings → UI panel threshold, if UI windows don't hide it
+  lower it. Tune with `py overlay.py --debug`: compare `ui_score`
+  with a UI window open vs closed, set threshold between them.
+  Optional exact signal: Settings → Calibration → UI template
+  (inventory/stash/tree/map/character/Last Bastion/Hire Units header, tight box on a fixed header
+  element while that window is open); any template match also hides.
+  F10 manual show overrides auto-hide.
+- **Update check** (Settings → Updates & startup): queries GitHub
+  Releases (`Razzakx/poe2-shade-overlay`), notify + link only, never
+  auto-downloads/installs. Optional check-on-startup toggle
+  (default off). No release/network = graceful message.
+- **Start with Windows** toggle in Settings (HKCU Run key).
+- **Installer:** `build-installer.bat` (needs Inno Setup 6, free:
+  https://jrsoftware.org/isinfo.php) builds the exe then
+  `dist\PoE2ShadeOverlay-Setup-1.1.0.exe` — per-user install,
+  Start Menu shortcut, optional desktop shortcut, optional
+  start-with-Windows, uninstaller. Existing config/templates in the
+  install folder are not overwritten. Portable exe/zip still works.
+  Tag the GitHub release `v1.1.0` so update checks compare correctly.
+
+## Releasing (maintainer) — GitHub builds it for you
+
+No local build needed. `.github/workflows/build.yml` runs on
+GitHub's Windows runner: installs Python 3.12 + dependencies, runs
+`--self-test`, builds `PoE2ShadeOverlay.exe` with PyInstaller
+(`overlay.spec`), compiles the Inno Setup installer
+(`installer.iss`, version taken from the tag), and attaches both
+files to the GitHub Release.
+
+To publish a release:
+
+1. Bump `APP_VERSION` in `overlay.py` (and the default
+   `MyAppVersion` in `installer.iss` to match), commit, push.
+2. Tag and push the tag:
+
+   ```
+   git tag v1.1.0
+   git push origin v1.1.0
+   ```
+
+   (Use the new version number; the workflow fails on purpose if
+   the tag and `APP_VERSION` don't match.)
+3. Watch it under the repo's **Actions** tab (a few minutes).
+4. When it's green, the **Releases** page has the release with
+   `PoE2ShadeOverlay-Setup-<version>.exe` and the portable
+   `PoE2ShadeOverlay.exe` attached. Users download the installer —
+   no Python, no `build.bat`.
+
+Test build without releasing: Actions tab → **Build** → **Run
+workflow**; the exe + installer appear as downloadable artifacts on
+that run. `build.bat` / `build-installer.bat` remain as local
+fallbacks. If a run goes red, open the failed step in Actions and
+read/paste the error — first run especially may surface
+Windows-only build issues.

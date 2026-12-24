@@ -36,7 +36,8 @@ Usage
     python overlay.py --calibrate shade-template
     python overlay.py --calibrate eclipse-active  # buff icon, Eclipse running
     python overlay.py --calibrate eclipse-icon    # skill icon incl. yellow border
-    python overlay.py --calibrate digit 7  # tight box on digit 7 (repeat 0-9)
+    python overlay.py --calibrate ui-inventory  # optional UI-window template
+    python overlay.py --calibrate digit 7  # tight box on digit 7 (digits 1-7 only; 0 Shades shows no icon)
     # Optional legacy fallbacks:
     python overlay.py --calibrate skill-region
     python overlay.py --calibrate eclipse-ready
@@ -134,7 +135,14 @@ DEFAULT_SEED_FILES = {
     "eclipse_ready.png": "eclipse_ready.png",
     "eclipse_cooldown.png": "eclipse_cooldown.png",
     "eclipse_active_skill.png": "eclipse_active_skill.png",
-}
+    "ui_inventory.png": "ui_inventory.png",
+    "ui_stash.png": "ui_stash.png",
+    "ui_tree.png": "ui_tree.png",
+    "ui_map.png": "ui_map.png",
+    "ui_character.png": "ui_character.png",
+    "ui_last_bastion.png": "ui_last_bastion.png",
+    "ui_hire_units.png": "ui_hire_units.png",
+    }
 
 
 def defaults_dir(base_dir=None, frozen=None, meipass=None) -> Path:
@@ -191,9 +199,44 @@ def seed_defaults(base_dir=None, defaults=None, log=print) -> list:
 # Bump on every shipped fix; printed at startup so it's obvious whether
 # the newest overlay.py is actually the one running (2026-12-23: a stale
 # copy kept producing the old 38x22 truncated number crop).
-OVERLAY_VERSION = "2026-12-23 default-calibration"
+APP_VERSION = "1.2.0"
+OVERLAY_VERSION = "1.2.0 (2026-12-24)"
+# Settings window tabs, in display order (1.1.8 tidy-up).
+SETTINGS_SECTIONS = ("Display", "Eclipse", "Shades", "Auto-hide",
+                     "Calibration", "General")
+# Settings text scales with window size (1.1.8): 12pt base at the
+# default 840x880, clamped so it never gets tiny or absurd.
+SETTINGS_BASE_W, SETTINGS_BASE_H = 840, 880
+
+
+def settings_font_scale(width, height) -> float:
+    """Proportional Settings font scale, clamped 0.8x-1.7x."""
+    try:
+        scale = min(float(width) / SETTINGS_BASE_W,
+                    float(height) / SETTINGS_BASE_H)
+    except (TypeError, ValueError, ZeroDivisionError):
+        return 1.0
+    return max(0.8, min(1.7, scale))
+
+
+def settings_font_sizes(width, height) -> dict:
+    """(base, heading, tab) pt sizes for a Settings window size."""
+    scale = settings_font_scale(width, height)
+    return {"scale": scale,
+            "base": max(10, min(20, round(12 * scale))),
+            "heading": max(12, min(24, round(14 * scale))),
+            "tab": max(10, min(20, round(12 * scale)))}
+GITHUB_REPO = "Razzakx/poe2-shade-overlay"
+UPDATE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_URL = f"https://github.com/{GITHUB_REPO}/releases"
 
 DEFAULT_CONFIG = {
+    # Config migration marker. defaults/default_config.json carries
+    # config_version 3 + calibration_profile; a config without it
+    # that still holds placeholder/code-default values is repaired
+    # from defaults/ on startup (see repair_placeholder_config).
+    "config_version": 0,
+    "calibration_profile": "",
     # --- Shade buff -------------------------------------------------------
     # Buff-bar rectangle on screen (pixels, top-left origin). Calibrate this.
     "buff_region": {"x": 0, "y": 0, "w": 900, "h": 90},
@@ -230,7 +273,7 @@ DEFAULT_CONFIG = {
     # If the icon is found but no number can be read, assume 1 Shade
     # (many games hide the "1"). Set false to show "?" instead.
     "assume_one_if_no_number": True,
-    "digits_dir": "digits",                    # optional 0.png..9.png (preferred over OCR if present)
+    "digits_dir": "digits",                    # optional 1.png..7.png (preferred over OCR if present)
     # Shape-match floor for calibrated digits. Stephane's real crops
     # scored only 0.46 for the CORRECT digit under the old 0.80 floor
     # (template auto-trim vs runtime strip scale/binarisation mismatch),
@@ -243,8 +286,9 @@ DEFAULT_CONFIG = {
     # are rejected outright, never displayed.
     "max_shades": 7,
     # Shade smoothing: a changed count must be read twice in a row before
-    # the display changes (kills one-frame OCR flicker; at 8 fps the delay
-    # is ~0.25s). 0/absent still shows immediately. Toggle off if unwanted.
+    # the display changes (kills one-frame OCR flicker; at 20 fps the
+    # delay is ~50-100ms, was ~250ms at 8 fps). 0/absent still shows
+    # immediately. Toggle off if unwanted.
     "shade_smoothing": True,
     "shade_confirm_reads": 2,
     "tesseract_cmd": "",                       # e.g. C:\\Program Files\\Tesseract-OCR\\tesseract.exe
@@ -306,17 +350,25 @@ DEFAULT_CONFIG = {
     "eclipse_ready_colour": "#FFD75E",     # gold
     # Keep the overlay panel in the READY colour for as long as
     # Eclipse stays READY (Settings toggle, default ON). Turn it off
-    # for the old behaviour: a brief dark-gold flash the moment
-    # Eclipse becomes ready, then back to the normal background.
+    # for the normal background while READY (no flash/pulse - both
+    # were removed in 1.1.10 at Stephane's request).
     # READY only - ACTIVE/charging backgrounds are unchanged.
     "keep_ready_bg_colour": True,
     # READY indication style (Settings -> Colours): "bg" = panel
-    # background changes to the READY colour (keep/flash toggle
+    # background changes to the READY colour (keep toggle
     # above); "frame" = panel background stays normal and a solid
     # box/frame is drawn around the panel edge while READY.
     "eclipse_ready_style": "bg",
     "ready_frame_colour": "#FFD75E",      # gold
     "ready_frame_thickness": 4,           # px at scale 1.0 (slider)
+    # READY flash (1.1.15, Stephane wants to try it, default ON):
+    # bright outer glow band AROUND the existing border/panel,
+    # flashing a few times then fading on transition INTO ready.
+    # Layout reserves the band while enabled so nothing jumps.
+    "ready_flash_enabled": True,
+    "ready_flash_seconds": 1.2,
+    "ready_flash_colour": "#FFF3A0",
+    "ready_flash_thickness": 8,           # px at scale 1.0 (slider)
     # Eclipse ACTIVE panel background (Settings colour picker):
     # while Eclipse is ACTIVE the panel stays solid in this colour
     # (default deep purple) until Eclipse leaves ACTIVE, mirroring
@@ -342,7 +394,7 @@ DEFAULT_CONFIG = {
     "clickthrough_hotkey": "f8",
 
     # --- Overlay window ---------------------------------------------------
-    "capture_fps": 8,                          # 5-10 keeps CPU low
+    "capture_fps": 20,                         # Settings slider 5-30 (1.1.5: was 8)
     "overlay_x": 40,
     "overlay_y": 40,
     "overlay_scale": 1.0,                      # font scale (Settings slider)
@@ -362,6 +414,59 @@ DEFAULT_CONFIG = {
     # (overlay / Settings / calibration) still count as "show" so
     # right-click and F9 stay usable. Non-Windows: always show.
     "only_show_in_poe": True,
+    # F10 manual show/hide (also tray Show/Hide). Manual choice
+    # overrides PoE-only + UI-window auto-hide until toggled back;
+    # Settings open always shows so controls stay reachable.
+    "visibility_hotkey": "f10",
+    # Eclipse READY sound cue: generated WAV tone (winsound, no files),
+    # only on transition INTO ready, with cooldown. Default ON.
+    "ready_sound_enabled": True,
+    "ready_sound_volume": 0.5,       # 0..1
+    "ready_sound": "chime",  # chime|ding|low|whoosh|shadow_whisper|
+    # blade_unsheathe|deep_gong|power_up|void_implosion|
+    # eclipse_shadow_surge
+    "ready_sound_cooldown_seconds": 2.0,
+    # Hide while a large game UI window is open (inventory, stash,
+    # passive tree, atlas/map, character, vendor, settings).
+    # 1.1.4: calibrated templates are the ONLY default trigger.
+    # Stephane's in-game log showed the flat-dark-panel heuristic
+    # scoring 0.946-0.991 during ordinary gameplay (threshold
+    # 0.60), hiding the overlay permanently; it is now an
+    # explicit opt-in experimental toggle, default OFF. ui_score
+    # is still computed/logged for tuning. With no calibrated
+    # templates and heuristic off, auto-hide does nothing.
+    "hide_when_ui_open": True,
+    "ui_heuristic_enabled": False,   # experimental, opt-in only
+    "ui_panel_threshold": 0.60,      # heuristic score 0..1 to hide
+    # Asymmetric hysteresis (1.1.5): hide on the FIRST confident
+    # template match, show only after 2 closed reads (anti-flicker
+    # on close, no delay on open). ui_confirm_reads = show-confirm.
+    "ui_confirm_reads": 2,
+    "ui_hide_confirm_reads": 1,
+    # 1.1.5: was 0.25s (with 2 confirm reads + 8fps tick that was
+    # the ~1s inventory-hide delay Stephane reported).
+    "ui_check_interval_seconds": 0.06,
+    "ui_template_threshold": 0.85,
+    "ui_search_margin_px": 24,
+    "ui_inventory_template": "ui_inventory.png",
+    "ui_inventory_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    "ui_stash_template": "ui_stash.png",
+    "ui_stash_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    "ui_tree_template": "ui_tree.png",
+    "ui_tree_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    "ui_map_template": "ui_map.png",
+    "ui_map_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    # 1.1.7: character sheet + Last Bastion / Hire Units windows.
+    "ui_character_template": "ui_character.png",
+    "ui_character_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    "ui_last_bastion_template": "ui_last_bastion.png",
+    "ui_last_bastion_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    "ui_hire_units_template": "ui_hire_units.png",
+    "ui_hire_units_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+    # Update check (GitHub Releases, notify only, never auto-install).
+    "check_updates_on_startup": False,
+    # Start with Windows (HKCU Run key; Settings toggle, Windows only).
+    "start_with_windows": False,
     # Settings window theme: "system" follows the Windows app theme
     # (AppsUseLightTheme), or force "light" / "dark".
     "settings_theme": "system",
@@ -371,13 +476,21 @@ DEFAULT_CONFIG = {
     # and when global hotkeys fail. Restart to apply a change.
     "show_tray_icon": True,
 
-    # Shade label colour: default colour, plus optional per-count colours
-    # (Settings pickers). Defaults run low=red -> high=green.
-    "shade_colour": "#e8e8ff",
+    # Shade label colours per count (Settings pickers). Defaults
+    # run low=red -> high=green. No separate default colour
+    # (1.1.14): the Shades = 0 colour IS the fallback/default.
     "shade_colours_enabled": True,
     "shade_colours": {
         "0": "#808080", "1": "#ff4444", "2": "#ff7722", "3": "#ffaa00",
         "4": "#ffdd33", "5": "#bbdd33", "6": "#66dd44", "7": "#00ff66",
+    },
+    # 1.1.14: per-count Shade text opacity (Settings slider beside
+    # each colour picker). Tk text has no alpha, so the colour is
+    # blended toward the panel background: 1.0 = full colour,
+    # 0.0 = panel colour (invisible against the panel).
+    "shade_opacities": {
+        "0": 1.0, "1": 1.0, "2": 1.0, "3": 1.0,
+        "4": 1.0, "5": 1.0, "6": 1.0, "7": 1.0,
     },
 }
 
@@ -386,11 +499,240 @@ DEFAULT_CONFIG = {
 # Config
 # --------------------------------------------------------------------------
 
+# --- Placeholder-config repair / restore defaults --------------------
+# 2026-12-24: a zip wrongly shipped the developer placeholder
+# config.json over Stephane's. He then re-saved from Settings /
+# recalibrated the Eclipse icon loosely, producing a config that is
+# placeholder-DERIVED but no longer matches the exact placeholder:
+# eclipse_icon_region {1904,1350,72,77} (his calibrated box is
+# {1909,1358,62,62}), overlay_alpha 0.85 + overlay_bg_opacity 1.0
+# (code defaults; his are 0.65 / 0.75). The loose 72x77 box shifts
+# the Glory-arc centre/ring so full Glory read ~11% / charging.
+# 1904/1350/72/77 appears nowhere in code/config.example - it is a
+# hand-dragged box saved over placeholder values. Repair rule:
+# config lacks the migration marker AND shows a placeholder
+# signature -> restore ONLY fields still equal to known
+# placeholder/code-default values (or missing) from
+# defaults/default_config.json. Legit custom values are preserved.
+CONFIG_MIGRATION_VERSION = 3
+CALIBRATION_PROFILE = "stephane-defaults-v1"
+KNOWN_BAD_ECLIPSE_ICON_REGIONS = (
+    {"x": 0, "y": 0, "w": 0, "h": 0},
+    {"x": 1904, "y": 1350, "w": 72, "h": 77},
+)
+# field -> placeholder/code-default values that may be restored
+PLACEHOLDER_VALUES = {
+    "buff_region": ({"x": 0, "y": 0, "w": 900, "h": 90},),
+    "skill_region": ({"x": 0, "y": 900, "w": 900, "h": 120},),
+    "eclipse_icon_region": KNOWN_BAD_ECLIPSE_ICON_REGIONS,
+    "overlay_x": (40,), "overlay_y": (40,),
+    "overlay_scale": (1.0,), "overlay_width": (0, 0.0),
+    "overlay_alpha": (0.85,), "overlay_bg_opacity": (1.0,),
+    "overlay_bg_colour": ("#101018",),
+    "eclipse_ready_colour": ("#FFD75E",),
+    "keep_ready_bg_colour": (True,),
+    "eclipse_ready_style": ("bg",),
+    "ready_frame_colour": ("#FFD75E",),
+    "ready_frame_thickness": (4, 4.0),
+    "eclipse_active_style": ("bg",),
+    "active_frame_thickness": (4, 4.0),
+    "eclipse_charging_colour": ("#9a9ab0",),
+    "eclipse_cooldown_colour": ("#9a9ab0",),
+    "shade_colours": ({"0": "#808080", "1": "#ff4444", "2": "#ff7722",
+                       "3": "#ffaa00", "4": "#ffdd33", "5": "#bbdd33",
+                       "6": "#66dd44", "7": "#00ff66"},),
+    "debug": (False,),
+}
+# Fields filled from defaults when MISSING in a signature config
+# (absence = placeholder never had them; load_config would otherwise
+# fill generic code defaults, e.g. shade colours / frame style).
+RESTORE_IF_MISSING = tuple(PLACEHOLDER_VALUES) + (
+    "eclipse_active_colour", "eclipse_active_bg_colour",
+    "keep_active_bg_colour", "active_frame_colour",
+    "shade_colours_enabled", "only_show_in_poe",
+    "settings_theme", "show_tray_icon")
+TRANSIENT_VISIBILITY_KEYS = (
+    "manual_visibility", "overlay_visible", "visibility",
+    "hidden", "f10_hidden", "manual_hidden", "startup_visible")
+# READY pulse/flash removed entirely in 1.1.10 (Stephane disliked
+# both): old config keys are dropped on load and never written back.
+OBSOLETE_CONFIG_KEYS = ("ready_pulse_enabled", "ready_pulse_seconds",
+                        "ready_pulse_style",
+                        # 1.1.14: separate Shade default colour removed;
+                        # Shades = 0 colour is the fallback.
+                        "shade_colour")
+
+
+def _placeholder_signature(user: dict) -> list:
+    """Placeholder-derived evidence in a marker-less config."""
+    hits = []
+    if user.get("eclipse_icon_region") in KNOWN_BAD_ECLIPSE_ICON_REGIONS:
+        hits.append("eclipse_icon_region")
+    if (user.get("overlay_alpha") == 0.85
+            and user.get("overlay_bg_opacity", 1.0) == 1.0):
+        hits.append("overlay_alpha+overlay_bg_opacity")
+    if user.get("buff_region") == {"x": 0, "y": 0, "w": 900, "h": 90}:
+        hits.append("buff_region")
+    if (user.get("overlay_scale", 1.0) == 1.0
+            and user.get("overlay_width", 0) in (0, 0.0)
+            and user.get("overlay_bg_colour", "#101018") == "#101018"):
+        hits.append("overlay_scale+width+bg_colour")
+    return hits
+
+
+def repair_placeholder_config(path: Path = CONFIG_PATH,
+                              defaults=None, log=print) -> list:
+    """Restore placeholder-derived fields from calibrated defaults.
+
+    Returns list of restored field names ([] = nothing restored).
+    Backs the original up to config.pre-restore-backup.json before
+    writing, logs every restored field, stamps the migration
+    marker so it runs once. A legit custom config (calibrated icon
+    region, own opacity, ...) shows no signature and is preserved
+    (marker stamped only)."""
+    try:
+        if not path.exists():
+            return []
+        user = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(user, dict):
+            return []
+        try:
+            version = int(user.get("config_version", 0) or 0)
+        except (TypeError, ValueError):
+            version = 0
+        if version >= CONFIG_MIGRATION_VERSION:
+            return []
+        src_dir = (Path(defaults) if defaults is not None
+                   else defaults_dir(path.parent))
+        src = src_dir / "default_config.json"
+        calibrated = {}
+        if src.is_file():
+            calibrated = json.loads(src.read_text(encoding="utf-8"))
+        hits = _placeholder_signature(user)
+        # Need real evidence: the known-bad icon box alone, or any
+        # two placeholder groups. One coincidental value (e.g. a
+        # user who genuinely likes alpha 0.85) never triggers it.
+        signature = ("eclipse_icon_region" in hits and len(hits) >= 2) \
+            or len(hits) >= 3
+        restored = []
+        if signature and calibrated:
+            for field, bad_values in PLACEHOLDER_VALUES.items():
+                if field not in calibrated:
+                    continue
+                if field not in user or user.get(field) in bad_values:
+                    if user.get(field) != calibrated[field]:
+                        log(f"[warn] restoring {field}: "
+                            f"{user.get(field)!r} -> "
+                            f"{calibrated[field]!r} "
+                            f"(placeholder-derived config)")
+                        user[field] = calibrated[field]
+                        restored.append(field)
+            for field in RESTORE_IF_MISSING:
+                if field not in user and field in calibrated:
+                    user[field] = calibrated[field]
+                    if field not in restored:
+                        restored.append(field)
+                        log(f"[warn] restoring {field}: missing -> "
+                            f"{calibrated[field]!r} "
+                            f"(placeholder-derived config)")
+        user["config_version"] = CONFIG_MIGRATION_VERSION
+        if restored:
+            user["calibration_profile"] = CALIBRATION_PROFILE
+            backup = path.parent / "config.pre-restore-backup.json"
+            shutil.copyfile(path, backup)
+            log(f"[warn] config.json was placeholder-derived "
+                f"(signature: {', '.join(hits)}); restored "
+                f"{len(restored)} field(s) from "
+                f"defaults/default_config.json; original backed up "
+                f"to {backup.name}")
+        # Stamp marker (also for legit configs: migration done,
+        # never re-examine their values again).
+        path.write_text(json.dumps(user, indent=2), encoding="utf-8")
+        return restored
+    except Exception as exc:
+        log(f"[warn] placeholder-config repair skipped: {exc}")
+        return []
+
+
+def repair_stale_shipped_config(path: Path = CONFIG_PATH,
+                                defaults=None) -> bool:
+    """Back-compat wrapper: True if any field was restored."""
+    return bool(repair_placeholder_config(path, defaults=defaults))
+
+
+def restore_default_settings(path: Path = CONFIG_PATH,
+                             defaults=None, log=print) -> dict:
+    """Force-restore Stephane's defaults (Settings button).
+
+    Backs current config up to config.pre-restore-backup.json,
+    copies defaults/default_config.json over config.json, and
+    re-copies the default templates/digits. Returns the loaded
+    config dict. Raises OSError if defaults are missing."""
+    src_dir = (Path(defaults) if defaults is not None
+               else defaults_dir(path.parent))
+    src = src_dir / "default_config.json"
+    if not src.is_file():
+        raise OSError(f"defaults not found: {src}")
+    if path.exists():
+        backup = path.parent / "config.pre-restore-backup.json"
+        shutil.copyfile(path, backup)
+        log(f"[info] restore defaults: previous config backed up "
+            f"to {backup.name}")
+    preserved = {}
+    if path.exists():
+        try:
+            old = json.loads(path.read_text(encoding="utf-8"))
+            for name in UI_TEMPLATE_NAMES:
+                for suffix in ("template", "region"):
+                    key = f"ui_{name}_{suffix}"
+                    if key in old:
+                        preserved[key] = old[key]
+        except Exception:
+            preserved = {}
+    shutil.copyfile(src, path)
+    if preserved:
+        # UI-template calibration is the user's, not part of the
+        # baked defaults - restoring settings must not wipe it
+        # (region loss made calibrated templates silently unready).
+        merged = json.loads(path.read_text(encoding="utf-8"))
+        merged.update(preserved)
+        path.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+        log(f"[info] restore defaults: preserved UI calibration "
+            f"keys {sorted(preserved)}")
+    for name in ("template.png", "eclipse_active.png"):
+        f = src_dir / name
+        if f.is_file():
+            shutil.copyfile(f, path.parent / name)
+    # Auto-hide templates: fill in any missing from defaults, but
+    # never overwrite a user's own recalibrated UI templates.
+    for name in DEFAULT_SEED_FILES:
+        if name.startswith("ui_") or name == "eclipse_ready.png":
+            f, dst = src_dir / name, path.parent / name
+            if f.is_file() and not dst.exists():
+                shutil.copyfile(f, dst)
+    digits_src = src_dir / "digits"
+    if digits_src.is_dir():
+        (path.parent / "digits").mkdir(parents=True, exist_ok=True)
+        for f in sorted(digits_src.glob("*.png")):
+            shutil.copyfile(f, path.parent / "digits" / f.name)
+    log("[info] restore defaults: config/templates/digits restored "
+        "from defaults/ (icon_region/alpha/bg are Stephane's "
+        "calibrated values)")
+    return load_config(path)
+
+
 def load_config(path: Path = CONFIG_PATH) -> dict:
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))  # deep copy
     if path.exists():
         try:
             user = json.loads(path.read_text(encoding="utf-8"))
+            for _transient in TRANSIENT_VISIBILITY_KEYS:
+                if _transient in user:
+                    # F10/manual visibility is session-only and must
+                    # never persist across launches (1.1.3).
+                    print(f"[info] ignoring saved {_transient}="
+                          f"{user.pop(_transient)!r} in config.json "
+                          f"(overlay always starts visible)")
             for key, value in user.items():
                 if isinstance(value, dict) and isinstance(cfg.get(key), dict):
                     cfg[key].update(value)
@@ -401,7 +743,12 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
     # Darkness bar was scrapped 2026-12-23: silently drop its keys
     # from older config.json files (they are ignored, and will not
     # be written back on the next save).
-    for _obsolete in ("show_darkness_bar", "darkness_region",
+    for _obsolete in OBSOLETE_CONFIG_KEYS + (
+                      "hide_in_town", "town_template", "town_region",
+                      "town_match_threshold", "town_confirm_reads",
+                      "town_search_margin_px",
+                      "town_check_interval_seconds",
+                      "show_darkness_bar", "darkness_region",
                       "darkness_orientation", "darkness_colour",
                       "darkness_max_value", "darkness_hsv_low",
                       "darkness_hsv_high"):
@@ -450,6 +797,21 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
     if cfg.get("digit_template_threshold") == 0.80:
         cfg["digit_template_threshold"] = DEFAULT_CONFIG[
             "digit_template_threshold"]
+    # 1.1.5 speed: exact old shipped defaults (8 fps capture,
+    # 0.25s UI check) are upgraded - together with the old
+    # 2-read hide confirm they caused the ~1s auto-hide delay
+    # and ~250ms Shade lag. Any other value was tuned by the
+    # user and is kept (Settings sliders adjust live).
+    if cfg.get("capture_fps") == 8:
+        cfg["capture_fps"] = DEFAULT_CONFIG["capture_fps"]
+        print("[info] capture_fps 8 (old default) -> 20 "
+              "(1.1.5 faster Shade detection; Settings slider "
+              "5-30 to change)")
+    if cfg.get("ui_check_interval_seconds") == 0.25:
+        cfg["ui_check_interval_seconds"] = DEFAULT_CONFIG[
+            "ui_check_interval_seconds"]
+        print("[info] ui_check_interval_seconds 0.25 (old "
+              "default) -> 0.06 (1.1.5 faster auto-hide)")
     return cfg
 
 
@@ -461,6 +823,9 @@ def save_config(cfg: dict, path: Path = CONFIG_PATH) -> None:
     would lose calibration AND position on next launch).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = {k: v for k, v in cfg.items()
+           if k not in TRANSIENT_VISIBILITY_KEYS
+           and k not in OBSOLETE_CONFIG_KEYS}
     tmp = Path(str(path) + ".tmp")
     tmp.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     os.replace(tmp, path)
@@ -625,16 +990,59 @@ def is_hex_colour(value) -> bool:
         c in "0123456789abcdefABCDEF" for c in digits)
 
 
-def shade_colour_for_count(cfg: dict, count) -> str:
-    """Shade label colour for a count (per-number colours if enabled)."""
-    default = cfg.get("shade_colour", "#e8e8ff")
+def _hex_to_rgb(colour):
+    digits = colour[1:]
+    if len(digits) == 3:
+        digits = "".join(c * 2 for c in digits)
+    return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def blend_colour(colour, background, opacity) -> str:
+    """`colour` at `opacity` over `background`, as '#rrggbb'.
+
+    Tk canvas text has no per-item alpha, so per-Shade opacity
+    (1.1.14) is faked by blending the text colour toward the
+    panel background. Invalid colours pass through unchanged.
+    """
+    if not is_hex_colour(colour) or not is_hex_colour(background):
+        return colour
+    alpha = clamp01(opacity)
+    fg = _hex_to_rgb(colour)
+    bg = _hex_to_rgb(background)
+    mixed = tuple(round(bg[i] + (fg[i] - bg[i]) * alpha)
+                  for i in range(3))
+    return "#%02x%02x%02x" % mixed
+
+
+def shade_opacity_for_count(cfg: dict, count) -> float:
+    """Per-count Shade text opacity 0..1 (default 1.0, junk-safe)."""
+    opacities = cfg.get("shade_opacities")
+    if not isinstance(opacities, dict):
+        return 1.0
+    return clamp01(opacities.get(str(count), 1.0))
+
+
+def shade_colour_for_count(cfg: dict, count, panel_bg=None) -> str:
+    """Shade label colour for a count (per-number colours if enabled).
+
+    The count's opacity (shade_opacities, default 1.0) blends the
+    colour toward the panel background (`panel_bg`, else the
+    configured normal panel colour)."""
+    # Fallback/default is the Shades = 0 colour (1.1.14: the old
+    # separate shade_colour setting was removed).
+    default = (cfg.get("shade_colours") or {}).get("0")
     if not is_hex_colour(default):
-        default = "#e8e8ff"
+        default = DEFAULT_CONFIG["shade_colours"]["0"]
     if count is None or not cfg.get("shade_colours_enabled", True):
         return default
     per_count = cfg.get("shade_colours") or {}
     colour = per_count.get(str(count))
-    return colour if is_hex_colour(colour) else default
+    if not is_hex_colour(colour):
+        return default
+    background = panel_bg if is_hex_colour(panel_bg) else \
+        cfg.get("overlay_bg_colour", "#101018")
+    return blend_colour(colour, background,
+                        shade_opacity_for_count(cfg, count))
 
 
 def overlay_font_sizes(cfg: dict) -> tuple[int, int]:
@@ -681,6 +1089,932 @@ def overlay_should_show(cfg: dict, foreground_title,
     if foreground_title_is_poe(title):
         return True
     return any(own in title for own in OWN_WINDOW_TITLES)
+
+
+
+# --- UI-window auto-hide / READY cue / updates (pure logic) ----------
+# UI heuristic: PoE panels (inventory/stash/tree/atlas/character/
+# vendor) are large flat dark rectangles covering much of the screen;
+# the game world is textured. Sample a grid of cells (skipping top
+# buff strip and bottom HUD), score = fraction of cells that are dark
+# AND low-variance. Conservative default threshold + hysteresis.
+# Limitation: very dark flat areas (dark maps, loading) can score
+# high; --debug prints ui_score open vs closed for tuning, and
+# optional calibrated header templates give a precise second signal.
+
+def ui_panel_threshold(cfg: dict) -> float:
+    try:
+        v = float(cfg.get("ui_panel_threshold", 0.60))
+    except (TypeError, ValueError):
+        v = 0.60
+    return min(0.95, max(0.20, v))
+
+
+def ui_confirm_reads(cfg: dict) -> int:
+    try:
+        v = int(cfg.get("ui_confirm_reads", 2))
+    except (TypeError, ValueError):
+        v = 2
+    return min(5, max(1, v))
+
+
+def ui_hide_confirm_reads(cfg: dict) -> int:
+    try:
+        v = int(cfg.get("ui_hide_confirm_reads", 1))
+    except (TypeError, ValueError):
+        v = 1
+    return min(5, max(1, v))
+
+
+def capture_fps(cfg: dict) -> float:
+    """Capture rate, clamped 5-30 (Settings slider). Default 20."""
+    try:
+        v = float(cfg.get("capture_fps", 20))
+    except (TypeError, ValueError):
+        v = 20.0
+    return min(30.0, max(5.0, v))
+
+
+def tick_interval_ms(cfg: dict) -> int:
+    return max(1, int(round(1000.0 / capture_fps(cfg))))
+
+
+def ui_check_interval(cfg: dict) -> float:
+    """Seconds between UI auto-hide checks, clamped 0.03-0.50."""
+    try:
+        v = float(cfg.get("ui_check_interval_seconds", 0.06))
+    except (TypeError, ValueError):
+        v = 0.06
+    return min(0.50, max(0.03, v))
+
+
+def ui_template_threshold(cfg: dict) -> float:
+    try:
+        v = float(cfg.get("ui_template_threshold", 0.85))
+    except (TypeError, ValueError):
+        v = 0.85
+    return min(0.99, max(0.50, v))
+
+
+def ui_heuristic_enabled(cfg: dict) -> bool:
+    """Experimental heuristic opt-in; missing key = OFF (migration).
+
+    Existing configs (pre-1.1.4) have hide_when_ui_open but no
+    ui_heuristic_enabled: they keep auto-hide ON, template-only.
+    Only an explicit True enables heuristic hiding."""
+    return cfg.get("ui_heuristic_enabled") is True
+
+
+def ui_window_open(cfg: dict, ui_score, template_scores) -> tuple:
+    """(ui_open, trigger) single source for auto-hide detection.
+
+    Default: ONLY a calibrated template match >= threshold.
+    Heuristic score triggers only if explicitly enabled.
+    No calibrated templates + heuristic off -> never open."""
+    scores = template_scores or {}
+    present = [(n, v) for n, v in scores.items() if v is not None]
+    if present:
+        name, best = max(present, key=lambda kv: kv[1])
+        if best >= ui_template_threshold(cfg):
+            return True, f"template:{name}"
+    if ui_heuristic_enabled(cfg) and ui_score is not None:
+        try:
+            if float(ui_score) >= ui_panel_threshold(cfg):
+                return True, "heuristic"
+        except (TypeError, ValueError):
+            pass
+    return False, "none"
+
+
+def _panel_cell_fraction(gray) -> float:
+    """Fraction of sampled cells that look like flat dark panel."""
+    import numpy as np
+    rows, cols = 14, 24
+    ch, cw = gray.shape[0] // rows, gray.shape[1] // cols
+    if ch < 4 or cw < 4:
+        return 0.0
+    cells = gray[:rows * ch, :cols * cw].reshape(rows, ch, cols, cw)
+    means = cells.mean(axis=(1, 3))
+    stds = cells.std(axis=(1, 3))
+    panel = ((means < 80) & (stds < 42)) | ((means < 120) & (stds < 18))
+    return float(panel.mean())
+
+
+def ui_panel_score(frame_bgr) -> float:
+    """0..1 flat-dark-panel score, max over screen regions.
+
+    1.1.3: inventory is a RIGHT-side panel, stash is left+right,
+    tree/atlas are full-screen. A whole-screen average dilutes a
+    right-half inventory panel to ~0.5 (below the 0.60 threshold,
+    so it never hid), while a dark desktop/PowerShell scored 0.88
+    (meaningless - score is now only evaluated/applied while PoE 2
+    is foreground). Score = max(full, left half, right half,
+    centre) so any large panel region triggers, while textured
+    gameplay stays low in every region."""
+    try:
+        import numpy as np
+        frame = np.asarray(frame_bgr)
+        if frame.ndim != 3 or frame.shape[0] < 40 or frame.shape[1] < 40:
+            return 0.0
+        gray = frame[:, :, :3].astype("float32").mean(axis=2)
+        h, w = gray.shape
+        # Skip top 8% (buffs) and bottom 14% (orbs/skill bar).
+        gray = gray[int(h * 0.08):int(h * 0.86), :]
+        regions = (gray, gray[:, :w // 2], gray[:, w // 2:],
+                   gray[:, w // 4:3 * w // 4])
+        return max(_panel_cell_fraction(r) for r in regions)
+    except Exception:
+        return 0.0
+
+
+UI_TEMPLATE_NAMES = ("inventory", "stash", "tree", "map",
+                     "character", "last_bastion", "hire_units")
+
+
+def ui_template_ready(cfg: dict, name: str, template) -> bool:
+    """True if a calibrated UI template image is loaded.
+
+    1.1.3: a missing/zero search region no longer makes the
+    template silently unready (that left ui_template_score=None
+    forever after calibration if the region key was lost) - the
+    search falls back to the full frame instead."""
+    if template is None:
+        return False
+    try:
+        th, tw = template.shape[:2]
+    except Exception:
+        return False
+    return tw > 0 and th > 0
+
+
+def ui_template_status(cfg: dict, base_dir=None) -> dict:
+    """Per-template calibrated status for Settings/logging.
+
+    {name: {file, exists, region, calibrated, label}} - calibrated
+    means template file present AND a non-zero search region."""
+    base = Path(base_dir) if base_dir is not None else BASE_DIR
+    status = {}
+    for name in UI_TEMPLATE_NAMES:
+        filename = cfg.get(f"ui_{name}_template", f"ui_{name}.png")
+        region = cfg.get(f"ui_{name}_region") or {}
+        exists = (base / filename).is_file()
+        try:
+            rw, rh = int(region.get("w", 0)), int(region.get("h", 0))
+        except (TypeError, ValueError):
+            rw = rh = 0
+        calibrated = bool(exists and rw > 0 and rh > 0)
+        label = ("calibrated" if calibrated else
+                 "template saved, region missing (full-screen search)"
+                 if exists else "not calibrated")
+        status[name] = {"file": filename, "exists": exists,
+                        "region": region, "calibrated": calibrated,
+                        "label": label}
+    return status
+
+
+_gray_template_cache = {}
+
+
+def _gray_template(template_bgr):
+    """Cached grayscale copy of a template (converted once, not
+    every tick - 1.1.5 speed). Keyed by id + shape + corner/centre
+    sample so a reloaded template never serves a stale gray."""
+    import cv2
+    if template_bgr.ndim != 3:
+        return template_bgr
+    h, w = template_bgr.shape[:2]
+    sample = (template_bgr[0, 0].tobytes()
+              + template_bgr[-1, -1].tobytes()
+              + template_bgr[h // 2, w // 2].tobytes())
+    key = id(template_bgr)
+    hit = _gray_template_cache.get(key)
+    if hit is not None and hit[0] == template_bgr.shape \
+            and hit[1] == sample:
+        return hit[2]
+    gray = cv2.cvtColor(template_bgr, cv2.COLOR_BGR2GRAY)
+    if len(_gray_template_cache) > 32:
+        _gray_template_cache.clear()
+    _gray_template_cache[key] = (template_bgr.shape, sample, gray)
+    return gray
+
+
+def _gray_image(image_bgr):
+    import cv2
+    return cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY) \
+        if image_bgr.ndim == 3 else image_bgr
+
+
+def ui_template_best_match(image_bgr, template_bgr):
+    """Grayscale template match score (UI headers may tint/hover).
+
+    Returns Match or None. Grayscale TM_CCOEFF_NORMED is less
+    sensitive to colour animation than the colour match."""
+    import cv2
+    if image_bgr is None or template_bgr is None:
+        return None
+    ih, iw = image_bgr.shape[:2]
+    th, tw = template_bgr.shape[:2]
+    if tw > iw or th > ih or tw == 0 or th == 0:
+        return None
+    result = cv2.matchTemplate(_gray_image(image_bgr),
+                               _gray_template(template_bgr),
+                               cv2.TM_CCOEFF_NORMED)
+    _min, max_val, _min_loc, max_loc = cv2.minMaxLoc(result)
+    return Match(score=float(max_val), x=int(max_loc[0]),
+                 y=int(max_loc[1]), w=int(tw), h=int(th))
+
+
+def ui_template_scores(frame_bgr, templates: dict, cfg: dict,
+                       origin=(0, 0), early_exit: bool = False) -> dict:
+    """{name: score|None} for each calibrated UI template.
+
+    Searches the calibrated expanded region (absolute screen
+    coords; origin = frame's top-left screen coord), falling back
+    to the full frame when the region is missing/invalid/too
+    small for the template. Pure/headless-testable."""
+    scores = {}
+    if frame_bgr is None:
+        return {name: None for name in UI_TEMPLATE_NAMES}
+    fh, fw = frame_bgr.shape[:2]
+    ox, oy = int(origin[0]), int(origin[1])
+    for name in UI_TEMPLATE_NAMES:
+        template = templates.get(f"ui_{name}")
+        if not ui_template_ready(cfg, name, template):
+            scores[name] = None
+            continue
+        region = cfg.get(f"ui_{name}_region") or {}
+        crop = None
+        try:
+            rx, ry = int(region["x"]) - ox, int(region["y"]) - oy
+            rw, rh = int(region["w"]), int(region["h"])
+            x0, y0 = max(0, rx), max(0, ry)
+            x1, y1 = min(fw, rx + rw), min(fh, ry + rh)
+            if x1 - x0 >= template.shape[1] and \
+                    y1 - y0 >= template.shape[0]:
+                crop = frame_bgr[y0:y1, x0:x1]
+        except (KeyError, TypeError, ValueError):
+            crop = None
+        match = ui_template_best_match(
+            crop if crop is not None else frame_bgr, template)
+        scores[name] = None if match is None else match.score
+        if early_exit and scores[name] is not None and \
+                scores[name] >= ui_template_threshold(cfg):
+            # Early exit (1.1.5): already hiding; remaining scores
+            # stay None this check (full-frame fallback is ~180ms
+            # per template at 2560x1440, ROI match is <1ms).
+            for rest in UI_TEMPLATE_NAMES:
+                scores.setdefault(rest, None)
+            break
+    return scores
+
+
+def _ui_region_valid(cfg: dict, name: str, template) -> bool:
+    region = cfg.get(f"ui_{name}_region") or {}
+    try:
+        return (int(region["w"]) >= template.shape[1]
+                and int(region["h"]) >= template.shape[0])
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
+def ui_needs_full_frame(cfg: dict, templates: dict) -> bool:
+    """True only if a full-screen grab is actually required:
+    heuristic enabled, or a ready template has no valid search
+    region. Otherwise each template ROI is grabbed directly
+    (1.1.5 - full 2560x1440 grab + panel score every check was
+    a big chunk of the ~1s hide delay)."""
+    if ui_heuristic_enabled(cfg):
+        return True
+    for name in UI_TEMPLATE_NAMES:
+        template = templates.get(f"ui_{name}")
+        if ui_template_ready(cfg, name, template) and \
+                not _ui_region_valid(cfg, name, template):
+            return True
+    return False
+
+
+def ui_template_scores_roi(grab_fn, templates: dict, cfg: dict) -> dict:
+    """{name: score|None} grabbing ONLY each template's search
+    region via grab_fn(region_dict) -> BGR frame. No full-screen
+    capture. Early-exits on the first confident match."""
+    scores = {}
+    for name in UI_TEMPLATE_NAMES:
+        template = templates.get(f"ui_{name}")
+        if not ui_template_ready(cfg, name, template) or \
+                not _ui_region_valid(cfg, name, template):
+            scores[name] = None
+            continue
+        frame = grab_fn(dict(cfg[f"ui_{name}_region"]))
+        match = ui_template_best_match(frame, template)
+        scores[name] = None if match is None else match.score
+        if scores[name] is not None and \
+                scores[name] >= ui_template_threshold(cfg):
+            for rest in UI_TEMPLATE_NAMES:
+                scores.setdefault(rest, None)
+            break
+    return scores
+
+
+def expanded_search_region(selection: dict, margin_px,
+                           screen_w=None, screen_h=None) -> dict:
+    """Calibration box expanded by margin, clamped to screen."""
+    try:
+        margin = max(0, int(margin_px))
+    except (TypeError, ValueError):
+        margin = 24
+    x, y = int(selection["x"]) - margin, int(selection["y"]) - margin
+    w = int(selection["w"]) + 2 * margin
+    h = int(selection["h"]) + 2 * margin
+    if x < 0:
+        w += x; x = 0
+    if y < 0:
+        h += y; y = 0
+    if screen_w is not None:
+        w = min(w, max(0, int(screen_w) - x))
+    if screen_h is not None:
+        h = min(h, max(0, int(screen_h) - y))
+    return {"x": x, "y": y, "w": max(0, w), "h": max(0, h)}
+
+
+@dataclass
+class UiHideTracker:
+    """Asymmetric hysteresis (1.1.5): hide on first confident open
+    read (hide_confirm_reads=1), show after N closed reads."""
+    hidden: bool = False
+    consecutive_open: int = 0
+    consecutive_closed: int = 0
+    last_score: Optional[float] = None
+
+    def reset(self) -> bool:
+        self.hidden = False
+        self.consecutive_open = self.consecutive_closed = 0
+        self.last_score = None
+        return self.hidden
+
+    def update(self, ui_open, confirm_reads: int = 2,
+               score: Optional[float] = None,
+               hide_confirm_reads: int = 1) -> bool:
+        if ui_open is None:
+            return self.reset()
+        confirm = min(5, max(1, int(confirm_reads or 2)))
+        hide_confirm = min(5, max(1, int(hide_confirm_reads or 1)))
+        self.last_score = score
+        if ui_open:
+            self.consecutive_open += 1
+            self.consecutive_closed = 0
+            if self.consecutive_open >= hide_confirm:
+                self.hidden = True
+        else:
+            self.consecutive_closed += 1
+            self.consecutive_open = 0
+            if self.consecutive_closed >= confirm:
+                self.hidden = False
+        return self.hidden
+
+    @property
+    def state(self) -> str:
+        return "hidden-ui-open" if self.hidden else "visible"
+
+
+@dataclass
+class ReadyTransitionTracker:
+    """Fire the READY sound once on transition INTO ready."""
+    was_ready: bool = False
+    last_fired: float = -1e9
+
+    def update(self, display, now: float, cfg: dict) -> dict:
+        ready = display == "ready"
+        fired = {"sound": False, "flash": False}
+        if ready and not self.was_ready:
+            try:
+                cooldown = max(0.0, float(cfg.get(
+                    "ready_sound_cooldown_seconds", 2.0)))
+            except (TypeError, ValueError):
+                cooldown = 2.0
+            if now - self.last_fired >= cooldown:
+                fired["sound"] = bool(cfg.get("ready_sound_enabled", True))
+                fired["flash"] = bool(cfg.get("ready_flash_enabled", True))
+                if fired["sound"] or fired["flash"]:
+                    self.last_fired = now
+        self.was_ready = ready
+        return fired
+
+
+READY_SOUNDS = {  # name -> [(freq Hz, seconds), ...]
+    "chime": [(880, 0.12), (1318, 0.20)],
+    "ding": [(1568, 0.28)],
+    "low": [(440, 0.14), (660, 0.20)],
+    # Synthesized in code below (deterministic, no WAV files shipped),
+    # matching the auditioned samples 1-4 in ready-sounds/:
+    "whoosh": [],           # filtered-noise sweep
+    "shadow_whisper": [],   # 0.9s dark breathy swell
+    "blade_unsheathe": [],  # 0.6s metallic shing
+    "deep_gong": [],        # 1.0s low inharmonic gong
+    "power_up": [],         # 0.7s rising charge-up tone
+    # 1.1.15: auditioned ready-sounds3 #6/#8, deeper PoE theme:
+    "void_implosion": [],       # 1.3s suck-in, then sub burst
+    "eclipse_shadow_surge": [], # 1.5s dark surge into low minor hit
+}
+
+# Settings dropdown: config value -> label shown (order = menu order).
+READY_SOUND_LABELS = {
+    "chime": "Chime", "ding": "Ding", "low": "Low",
+    "whoosh": "Whoosh", "shadow_whisper": "Shadow Whisper",
+    "blade_unsheathe": "Blade Unsheathe", "deep_gong": "Deep Gong",
+    "power_up": "Power-Up", "void_implosion": "Void Implosion",
+    "eclipse_shadow_surge": "Eclipse Shadow Surge",
+}
+
+
+def ready_sound_name(cfg: dict) -> str:
+    # Accept labels too ("Shadow Whisper" / "power-up" -> config key).
+    name = (str(cfg.get("ready_sound", "chime")).strip().lower()
+            .replace(" ", "_").replace("-", "_"))
+    return name if name in READY_SOUNDS else "chime"
+
+
+def _synth_ready_samples(name: str, sample_rate: int):
+    """Raw float samples for synthesized READY sounds, or None.
+
+    Deterministic (fixed noise seeds): same bytes every run, no
+    external files. Caller peak-normalises and applies volume."""
+    import math
+    import random
+    if name == "whoosh":
+        rng = random.Random(20261224)
+        dur, n = 0.45, int(sample_rate * 0.45)
+        lp = hp_avg = 0.0
+        raw = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            sweep = math.sin(math.pi * t) ** 1.5
+            cutoff = 400 + 2800 * sweep
+            alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
+            lp += alpha * (rng.uniform(-1, 1) - lp)
+            hp_avg += 0.002 * (lp - hp_avg)
+            env = math.sin(math.pi * t) ** 2
+            raw.append(env * (lp - hp_avg))
+        return raw
+    if name == "shadow_whisper":
+        # Dark breathy swell: noise through a low, slowly opening
+        # lowpass (300 -> 1300 -> 350 Hz), slow attack, long tail,
+        # plus a quiet sub sine gliding down underneath.
+        rng = random.Random(20261225)
+        dur, n = 0.9, int(sample_rate * 0.9)
+        lp = hp_avg = phase = 0.0
+        raw = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            sweep = math.sin(math.pi * min(1.0, t * 1.15)) ** 2
+            cutoff = 300 + 1000 * sweep
+            alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
+            lp += alpha * (rng.uniform(-1, 1) - lp)
+            hp_avg += 0.0015 * (lp - hp_avg)
+            env = (math.sin(math.pi * t ** 0.8) ** 2)
+            freq = 110 - 28 * t
+            phase += 2 * math.pi * freq / sample_rate
+            raw.append(env * (1.6 * (lp - hp_avg)
+                              + 0.35 * math.sin(phase)))
+        return raw
+    if name == "blade_unsheathe":
+        # Metallic shing: bright noise scrape sweeping up, with
+        # inharmonic steel partials gliding up and ringing out.
+        rng = random.Random(20261226)
+        dur, n = 0.6, int(sample_rate * 0.6)
+        lp = hp_avg = 0.0
+        phases = [0.0, 0.0, 0.0, 0.0]
+        bases = [2900.0, 4350.0, 5870.0, 7420.0]
+        gains = [0.55, 0.38, 0.26, 0.16]
+        raw = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            sec = i / sample_rate
+            cutoff = 1800 + 6500 * t
+            alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
+            lp += alpha * (rng.uniform(-1, 1) - lp)
+            hp_avg += 0.01 * (lp - hp_avg)
+            scrape = (lp - hp_avg) * math.exp(-7 * sec) * min(1.0, sec / 0.02)
+            ring = 0.0
+            for k in range(4):
+                freq = bases[k] * (1.0 + 0.18 * t)
+                phases[k] += 2 * math.pi * freq / sample_rate
+                ring += gains[k] * math.sin(phases[k]) * math.exp(
+                    -(5 + 3 * k) * sec)
+            raw.append(1.3 * scrape + ring)
+        return raw
+    if name == "deep_gong":
+        # Low gong/bell: inharmonic partial stack over a 98 Hz
+        # fundamental, soft mallet attack, long exponential decay.
+        dur, n = 1.0, int(sample_rate * 1.0)
+        partials = [(98.0, 1.0, 2.2), (147.0, 0.62, 2.8),
+                    (196.0, 0.5, 3.4), (261.0, 0.34, 4.2),
+                    (343.0, 0.24, 5.2), (466.0, 0.15, 6.5),
+                    (612.0, 0.08, 8.0)]
+        raw = []
+        for i in range(n):
+            sec = i / sample_rate
+            attack = min(1.0, sec / 0.012)
+            v = 0.0
+            for freq, gain, decay in partials:
+                v += gain * math.sin(2 * math.pi * freq * sec) * math.exp(
+                    -decay * sec)
+            raw.append(attack * v)
+        return raw
+    if name == "power_up":
+        # Classic charge-up: pitch sweeps exponentially 220 -> 880 Hz
+        # (two octaves) with a little harmonic bite, swelling in.
+        dur, n = 0.7, int(sample_rate * 0.7)
+        phase = 0.0
+        raw = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            freq = 220.0 * (4.0 ** t)
+            phase += 2 * math.pi * freq / sample_rate
+            env = (0.25 + 0.75 * t) * min(1.0, (1 - t) / 0.08 + 0.15)
+            raw.append(env * (math.sin(phase)
+                              + 0.35 * math.sin(2 * phase)
+                              + 0.12 * math.sin(3 * phase)))
+        return raw
+    if name == "void_implosion":
+        # Sample 6: quiet inward suck (pitch + noise cutoff fall,
+        # swelling) collapsing at ~0.85s into a deep sub burst.
+        rng = random.Random(20261227)
+        dur, n = 1.3, int(sample_rate * 1.3)
+        lp = phase = burst_phase = 0.0
+        raw = []
+        for i in range(n):
+            sec = i / sample_rate
+            if sec < 0.85:
+                t = sec / 0.85
+                freq = 320.0 * (0.12 ** t)          # 320 -> ~38 Hz
+                phase += 2 * math.pi * freq / sample_rate
+                cutoff = 2400.0 * (0.06 ** t) + 120
+                alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
+                lp += alpha * (rng.uniform(-1, 1) - lp)
+                env = 0.08 + 0.92 * t ** 2.2
+                raw.append(env * (0.85 * math.sin(phase) + 1.5 * lp))
+            else:
+                t = (sec - 0.85) / 0.45
+                freq = 74.0 * (0.42 ** t)           # 74 -> ~31 Hz
+                burst_phase += 2 * math.pi * freq / sample_rate
+                alpha = 1 - math.exp(-2 * math.pi * 500 / sample_rate)
+                lp += alpha * (rng.uniform(-1, 1) - lp)
+                env = math.exp(-4.2 * t)
+                raw.append(env * (1.25 * math.sin(burst_phase)
+                                  + 0.55 * math.sin(2 * burst_phase)
+                                  + 0.8 * lp * math.exp(-7 * t)))
+        return raw
+    if name == "eclipse_shadow_surge":
+        # Sample 8: dark sub/noise surge rising ~1.0s into a low
+        # D-minor hit (73/87/110 Hz) with long decay.
+        rng = random.Random(20261228)
+        dur, n = 1.5, int(sample_rate * 1.5)
+        lp = 0.0
+        phases = [0.0, 0.0, 0.0]
+        raw = []
+        for i in range(n):
+            sec = i / sample_rate
+            if sec < 1.0:
+                t = sec
+                freqs = [36.7 * (2.0 ** t), 43.7 * (2.0 ** t),
+                         55.0 * (2.0 ** t)]
+                cutoff = 180 + 1500 * t ** 2
+                alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
+                lp += alpha * (rng.uniform(-1, 1) - lp)
+                env = 0.06 + 0.94 * t ** 2
+                v = 1.1 * lp
+                for k in range(3):
+                    phases[k] += 2 * math.pi * freqs[k] / sample_rate
+                    v += (0.55 - 0.13 * k) * math.sin(phases[k])
+                raw.append(env * v)
+            else:
+                t = sec - 1.0
+                alpha = 1 - math.exp(-2 * math.pi * 700 / sample_rate)
+                lp += alpha * (rng.uniform(-1, 1) - lp)
+                v = 0.7 * lp * math.exp(-6 * t)
+                for k, freq in enumerate((73.4, 87.3, 110.0)):
+                    phases[k] += 2 * math.pi * freq / sample_rate
+                    v += (0.95 - 0.22 * k) * math.sin(phases[k]) * \
+                        math.exp(-(3.2 + 0.9 * k) * t)
+                raw.append(v)
+        return raw
+    return None
+
+
+def make_tone_wav_bytes(sound: str = "chime", volume: float = 0.5,
+                        sample_rate: int = 22050) -> bytes:
+    """Generated 16-bit mono WAV (no external files); volume 0..1."""
+    import io
+    import math
+    import struct
+    import wave
+    vol = min(1.0, max(0.0, float(volume)))
+    frames = bytearray()
+    _name = ready_sound_name({"ready_sound": sound})
+    _raw = _synth_ready_samples(_name, sample_rate)
+    if _raw is not None:
+        peak = max((abs(v) for v in _raw), default=0.0) or 1.0
+        for v in _raw:
+            frames += struct.pack(
+                "<h", int(32767 * vol * 0.9 * v / peak))
+    for freq, dur in READY_SOUNDS.get(_name, READY_SOUNDS["chime"]):
+        n = int(sample_rate * dur)
+        for i in range(n):
+            env = 1.0 - i / max(1, n)          # decay envelope
+            sample = int(32767 * vol * env *
+                         math.sin(2 * math.pi * freq * i / sample_rate))
+            frames += struct.pack("<h", sample)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wav:
+        wav.setnchannels(1); wav.setsampwidth(2)
+        wav.setframerate(sample_rate); wav.writeframes(bytes(frames))
+    return buf.getvalue()
+
+
+_ready_sound_thread = None
+_ready_sound_cache = {}
+_ready_sound_cache_lock = threading.Lock()
+
+
+def _ready_sound_bytes(name, volume):
+    """Cached WAV bytes for (sound, volume); synth once only.
+
+    1.1.16: synthesis is a pure-Python loop (35-65ms for the deep
+    sounds) and used to run on the Tk thread inside
+    play_ready_sound, delaying the READY repaint + flash first
+    frame. Callers now only ever hit this from a worker thread
+    (prewarm / play), and repeat plays are a dict lookup."""
+    key = (name, round(float(volume), 3))
+    with _ready_sound_cache_lock:
+        data = _ready_sound_cache.get(key)
+    if data is None:
+        data = make_tone_wav_bytes(name, volume)
+        with _ready_sound_cache_lock:
+            _ready_sound_cache[key] = data
+    return data
+
+
+def prewarm_ready_sound(cfg: dict) -> None:
+    """Synthesize the configured READY sound off-thread, ahead of
+    need (startup + Settings sound change), so the transition
+    tick never pays synthesis cost."""
+    name = ready_sound_name(cfg)
+    volume = clamp01(cfg.get("ready_sound_volume", 0.5), 0.5)
+    def _warm():
+        try:
+            _ready_sound_bytes(name, volume)
+            print(f"[info] READY sound pre-synthesized: {name}")
+        except Exception as exc:
+            print(f"[warn] READY sound prewarm failed: {exc}")
+    threading.Thread(target=_warm, daemon=True).start()
+
+
+def play_ready_sound(cfg: dict, _player=None, _winsound=None) -> bool:
+    """Play generated tone via winsound (Windows); False elsewhere.
+
+    BUG FIXED 1.1.1/1.1.2: SND_MEMORY|SND_ASYNC returned immediately
+    and the WAV bytes (a local) were freed before/during playback,
+    so the chime was silent/truncated. Play with SND_MEMORY only
+    (synchronous is the default - winsound has NO SND_SYNC constant,
+    referencing it raised AttributeError in 1.1.1) on a daemon
+    thread: the closure keeps bytes alive, Tk tick never blocks.
+    _player(data)->None / _winsound injectable for self-tests.
+    """
+    name = ready_sound_name(cfg)
+    volume = clamp01(cfg.get("ready_sound_volume", 0.5), 0.5)
+    print(f"[info] READY sound: playing {name} volume={volume:.2f}")
+    if volume <= 0.0:
+        print("[warn] READY sound volume is 0 - raise the slider")
+    if _player is None and _winsound is None and sys.platform != "win32":
+        print("[warn] READY sound: winsound is Windows-only, skipped")
+        return False
+    try:
+        def _play():
+            try:
+                # Synthesis (if not prewarmed/cached) happens HERE,
+                # on the worker thread - never on the Tk thread.
+                data = _ready_sound_bytes(name, volume)
+                if _player is not None:
+                    _player(data)
+                else:
+                    ws = _winsound
+                    if ws is None:
+                        import winsound as ws
+                    # SND_MEMORY only: synchronous by default.
+                    # winsound has no SND_SYNC attribute.
+                    ws.PlaySound(data, ws.SND_MEMORY)
+                print("[info] READY sound: finished OK")
+            except Exception as exc:
+                print(f"[warn] READY sound failed: {exc}")
+
+        global _ready_sound_thread
+        _ready_sound_thread = threading.Thread(target=_play, daemon=True)
+        _ready_sound_thread.start()
+        return True
+    except Exception as exc:
+        print(f"[warn] READY sound failed: {exc}")
+        return False
+
+
+def parse_version(value):
+    """'v1.2.3' -> (1,2,3); junk -> ()."""
+    nums = re.findall(r"\d+", str(value or ""))
+    return tuple(int(n) for n in nums[:4])
+
+
+def version_is_newer(latest, current=APP_VERSION) -> bool:
+    a, b = parse_version(latest), parse_version(current)
+    if not a:
+        return False
+    n = max(len(a), len(b))
+    return a + (0,) * (n - len(a)) > b + (0,) * (n - len(b))
+
+
+def check_for_update(fetcher=None, current=APP_VERSION) -> dict:
+    """Query GitHub latest release (check only; install is prompted).
+
+    fetcher(url)->dict injectable for tests. Returns dict with
+    status: update|current|error, latest, url, message, and the
+    installer asset (asset_url/asset_name) when published."""
+    try:
+        if fetcher is None:
+            import urllib.request
+            req = urllib.request.Request(
+                UPDATE_API_URL,
+                headers={"Accept": "application/vnd.github+json",
+                         "User-Agent": f"PoE2ShadeOverlay/{APP_VERSION}"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+        else:
+            data = fetcher(UPDATE_API_URL)
+        tag = str(data.get("tag_name") or data.get("name") or "")
+        url = str(data.get("html_url") or RELEASES_URL)
+        asset = pick_installer_asset(data.get("assets") or [])
+        if not parse_version(tag):
+            return {"status": "error", "latest": tag, "url": url,
+                    "message": "No published release found yet."}
+        if version_is_newer(tag, current):
+            return {"status": "update", "latest": tag, "url": url,
+                    "asset_url": asset.get("browser_download_url", ""),
+                    "asset_name": asset.get("name", ""),
+                    "message": f"Update available: {tag} "
+                               f"(you have {current})."}
+        return {"status": "current", "latest": tag, "url": url,
+                "message": f"Up to date ({current}; latest {tag})."}
+    except Exception as exc:
+        return {"status": "error", "latest": "", "url": RELEASES_URL,
+                "message": f"Update check failed: {exc}"}
+
+
+def pick_installer_asset(assets) -> dict:
+    """Pick the Setup installer asset from a GitHub release."""
+    for a in assets or []:
+        name = str(a.get("name") or "")
+        if name.lower().endswith(".exe") and "setup" in name.lower():
+            return a
+    return {}
+
+
+def download_update_installer(url, dest_dir=None, opener=None):
+    """Download installer to temp dir. Returns Path. Raises on error."""
+    import tempfile
+    name = str(url).rstrip("/").rsplit("/", 1)[-1] or "PoE2ShadeOverlay-Setup.exe"
+    if not name.lower().endswith(".exe"):
+        name += ".exe"
+    dest = Path(dest_dir or tempfile.gettempdir()) / name
+    if opener is None:
+        import urllib.request
+        req = urllib.request.Request(
+            url, headers={"User-Agent": f"PoE2ShadeOverlay/{APP_VERSION}"})
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            data = resp.read()
+    else:
+        data = opener(url)
+    if not data or len(data) < 100000:  # installer is MBs; reject junk
+        raise OSError("downloaded installer looks invalid (too small)")
+    dest.write_bytes(data)
+    return dest
+
+
+def installer_command(path):
+    """Inno Setup quiet install; [Run] entry relaunches the app.
+    Existing config.json/templates are not touched by installer."""
+    return [str(path), "/SILENT", "/SUPPRESSMSGBOXES",
+            "/NORESTART", "/CLOSEAPPLICATIONS"]
+
+
+def perform_update(result, prompt_fn, download_fn=None, run_fn=None,
+                   open_fn=None, quit_fn=None) -> str:
+    """Prompt Update now/Later; only on Update now download+run.
+
+    Returns: later|installing|fallback. Any failure opens the
+    GitHub Releases page (fallback) instead of installing."""
+    if not prompt_fn(result):
+        return "later"
+    try:
+        if not result.get("asset_url"):
+            raise OSError("no installer asset in release")
+        path = (download_fn or download_update_installer)(
+            result["asset_url"])
+        cmd = installer_command(path)
+        if run_fn is not None:
+            run_fn(cmd)
+        else:
+            import subprocess
+            subprocess.Popen(cmd, close_fds=True)
+    except Exception as exc:
+        print(f"[warn] update install failed, opening Releases: {exc}")
+        if open_fn is not None:
+            open_fn(result.get("url") or RELEASES_URL)
+        else:
+            __import__("webbrowser").open(result.get("url") or RELEASES_URL)
+        return "fallback"
+    print("[info] update installer launched; quitting so it can "
+          "replace the exe (config/templates preserved, installer "
+          "relaunches the app)")
+    if quit_fn is not None:
+        quit_fn()
+    return "installing"
+
+
+def prompt_and_maybe_update(result, parent=None, quit_fn=None,
+                            status_fn=None):
+    """Tk prompt: Update now / Later. Download runs in a thread."""
+    from tkinter import messagebox
+    if result.get("status") != "update":
+        return "later"
+    def _prompt(_r):
+        return messagebox.askyesno(
+            "PoE2 Overlay update",
+            result["message"] + "\n\nUpdate now? The installer will "
+            "download from GitHub and run; your settings/calibration "
+            "are preserved and the app restarts.\n\n"
+            "Yes = Update now    No = Later", parent=parent)
+    def _work():
+        if status_fn:
+            status_fn("Downloading update...")
+        outcome = perform_update(result, _prompt, quit_fn=quit_fn)
+        if status_fn and outcome != "installing":
+            status_fn("Update postponed." if outcome == "later"
+                      else "Update failed - opened GitHub Releases.")
+    # Prompt on Tk thread, download off it: ask first synchronously.
+    if not _prompt(result):
+        if status_fn:
+            status_fn("Update postponed.")
+        return "later"
+    result2 = dict(result)
+    threading.Thread(
+        target=lambda: perform_update(
+            result2, lambda _r: True, quit_fn=quit_fn),
+        daemon=True).start()
+    if status_fn:
+        status_fn("Downloading update...")
+    return "installing"
+
+
+
+AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+AUTOSTART_NAME = "PoE2ShadeOverlay"
+
+
+def autostart_command(executable=None, frozen=None) -> str:
+    exe = executable or sys.executable
+    is_frozen = bool(getattr(sys, "frozen", False)) if frozen is None else frozen
+    if is_frozen:
+        return f'"{exe}"'
+    return f'"{exe}" "{BASE_DIR / "overlay.py"}"'
+
+
+def get_start_with_windows() -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY) as k:
+            winreg.QueryValueEx(k, AUTOSTART_NAME)
+            return True
+    except Exception:
+        return False
+
+
+def set_start_with_windows(enabled: bool) -> bool:
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, AUTOSTART_KEY) as k:
+            if enabled:
+                winreg.SetValueEx(k, AUTOSTART_NAME, 0, winreg.REG_SZ,
+                                  autostart_command())
+            else:
+                try:
+                    winreg.DeleteValue(k, AUTOSTART_NAME)
+                except FileNotFoundError:
+                    pass
+        return True
+    except Exception as exc:
+        print(f"[warn] start-with-Windows change failed: {exc}")
+        return False
 
 
 def get_foreground_window_title() -> str:
@@ -758,6 +2092,13 @@ def clamp01(value, default=1.0) -> float:
         return default
 
 
+def safe_float(value, default: float) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def overlay_alphas(cfg: dict) -> dict:
     """Smooth window alphas for the two-window overlay (pure).
 
@@ -765,11 +2106,7 @@ def overlay_alphas(cfg: dict) -> dict:
     overall * background opacity, so the two sliders compose the
     way the old single window behaved (overall faded everything,
     background opacity faded only the panel) - but now as real
-    per-window alpha instead of a pixelated dither. (The brief
-    READY flash panel overrides bg opacity to solid in
-    overlay_panel_style; apply_overlay_style multiplies overall
-    by the panel's bg_opacity, so keep-bg panels still respect
-    the slider during the flash window.)
+    per-window alpha instead of a pixelated dither.
     """
     try:
         overall = min(1.0, max(0.2, float(cfg.get("overlay_alpha", 0.85))))
@@ -779,11 +2116,6 @@ def overlay_alphas(cfg: dict) -> dict:
     return {"overall": overall, "text_alpha": overall,
             "bg_opacity": bg_opacity,
             "bg_alpha": overall * bg_opacity}
-
-
-# Brief panel colour used when Eclipse first becomes READY and the
-# keep-READY-background toggle is OFF (the pre-existing flash).
-READY_FLASH_BG_COLOUR = "#4a3a00"
 
 
 def _valid_colour(value, fallback: str) -> str:
@@ -851,21 +2183,65 @@ def reserved_frame_thickness_px(cfg: dict) -> int:
                active_frame_thickness_px(cfg))
 
 
-def overlay_panel_style(cfg: dict, eclipse_display=None,
-                        flash: bool = False) -> dict:
+def ready_flash_thickness_px(cfg: dict) -> int:
+    """Outer READY-flash band thickness px (0 when disabled).
+
+    Reserved in layout while enabled (default ON, 1.1.15) so the
+    bright band sits AROUND the existing border/panel and the
+    panel never jumps when the flash fires."""
+    if not cfg.get("ready_flash_enabled", True):
+        return 0
+    try:
+        scale = min(3.0, max(0.4, float(cfg.get("overlay_scale", 1.0))))
+    except (TypeError, ValueError):
+        scale = 1.0
+    try:
+        thickness = float(cfg.get("ready_flash_thickness", 8))
+    except (TypeError, ValueError):
+        thickness = 8.0
+    return min(40, max(2, int(round(thickness * scale))))
+
+
+def ready_flash_seconds(cfg: dict) -> float:
+    try:
+        return min(4.0, max(0.3, float(
+            cfg.get("ready_flash_seconds", 1.2))))
+    except (TypeError, ValueError):
+        return 1.2
+
+
+def ready_flash_intensity(elapsed, duration) -> float:
+    """Flash envelope 0..1: 3 bright flashes, each decaying.
+
+    Peaks (1.0) at the start of each third of the duration,
+    decaying toward 0 before the next; 0 outside [0, duration).
+    Pure, so the envelope is self-testable headless."""
+    try:
+        elapsed = float(elapsed); duration = float(duration)
+    except (TypeError, ValueError):
+        return 0.0
+    if duration <= 0 or elapsed < 0 or elapsed >= duration:
+        return 0.0
+    import math
+    phase = (elapsed / duration * 3.0) % 1.0
+    return math.exp(-3.2 * phase)
+
+
+
+def overlay_panel_style(cfg: dict, eclipse_display=None) -> dict:
     """Panel background + READY/ACTIVE frame for the Eclipse state.
 
     Each state has an indication style (Settings -> Colours):
     "bg" (default) recolours the panel; "frame" keeps the panel
-    background NORMAL (no colour change, no flash, no text flip)
+    background NORMAL (no colour change, no text flip)
     and draws a solid frame/box around the panel edge for as long
     as that state lasts (frame_visible/frame_colour/
     frame_thickness in the result), disappearing otherwise.
 
     READY "bg" + keep_ready_bg_colour ON: panel stays in the
     READY colour until Eclipse leaves READY, at the user's
-    background opacity. READY "bg" + keep OFF: brief solid
-    dark-gold flash, then normal background.
+    background opacity. READY "bg" + keep OFF: normal background
+    (static - pulse/flash removed in 1.1.10).
     ACTIVE "bg" + keep_active_bg_colour ON (default): solid
     panel in the ACTIVE background colour while active.
     ACTIVE and READY are mutually exclusive (display priority
@@ -918,10 +2294,6 @@ def overlay_panel_style(cfg: dict, eclipse_display=None,
         return {"bg": ready_bg, "bg_opacity": bg_opacity,
                 "ready_panel": True, "active_panel": False,
                 "coloured_panel": True, **hidden_frame}
-    if flash:
-        return {"bg": READY_FLASH_BG_COLOUR, "bg_opacity": 1.0,
-                "ready_panel": False, "active_panel": False,
-                "coloured_panel": False, **hidden_frame}
     return {"bg": normal_bg, "bg_opacity": bg_opacity,
             "ready_panel": False, "active_panel": False,
             "coloured_panel": False, **hidden_frame}
@@ -946,8 +2318,7 @@ def contrast_text_colour(bg) -> str:
     return "#000000" if colour_luminance(bg) > 150 else "#ffffff"
 
 
-def panel_text_colour(cfg: dict, eclipse_display=None,
-                      flash: bool = False):
+def panel_text_colour(cfg: dict, eclipse_display=None):
     """Text colour override while a READY/ACTIVE panel shows, or None.
 
     Only when the panel is at least half-opaque (bg opacity >= 0.5):
@@ -959,7 +2330,7 @@ def panel_text_colour(cfg: dict, eclipse_display=None,
     - the existing light text colours already read well on it, so
     per-count Shade colours survive while Eclipse is active.
     """
-    panel = overlay_panel_style(cfg, eclipse_display, flash)
+    panel = overlay_panel_style(cfg, eclipse_display)
     if not panel.get("coloured_panel") or panel["bg_opacity"] < 0.5:
         return None
     luminance = colour_luminance(panel["bg"])
@@ -996,35 +2367,43 @@ def compute_overlay_layout(shade_w, shade_h, skill_w, skill_h,
     on every side (panel inset inside the frame) whether or not
     a frame is currently visible, so the panel does not jump
     size when Eclipse changes state. Both styles "bg" reserves
-    nothing.
+    nothing. 1.1.10: padding widened (pad_x 14->18, pad_y 3->6
+    at scale 1.0) and a configured overlay_width is the PANEL
+    width - the frame band is added outside it instead of eating
+    into it, so the background fits inside the frame properly
+    (Stephane: frame was too small for the background).
     """
     try:
         scale = min(3.0, max(0.4, float(cfg.get("overlay_scale", 1.0))))
     except (TypeError, ValueError):
         scale = 1.0
-    pad_x = max(8, int(14 * scale))
-    pad_y = max(2, int(3 * scale))
+    pad_x = max(10, int(18 * scale))
+    pad_y = max(4, int(6 * scale))
     frame_t = reserved_frame_thickness_px(cfg)
-    natural_w = max(shade_w, skill_w) + 2 * pad_x + 2 * frame_t
+    # 1.1.15: outer READY-flash band reserved OUTSIDE the frame.
+    flash_t = ready_flash_thickness_px(cfg)
+    inset = flash_t + frame_t
+    natural_w = max(shade_w, skill_w) + 2 * pad_x + 2 * inset
     try:
         width = int(cfg.get("overlay_width", 0) or 0)
     except (TypeError, ValueError):
         width = 0
-    width = width if width > 0 else natural_w
+    width = width + 2 * inset if width > 0 else natural_w
     # Never narrower than the frame itself plus a sliver of panel.
-    width = max(width, 2 * frame_t + 8)
-    height = frame_t + pad_y + shade_h + skill_h + pad_y + frame_t
+    width = max(width, 2 * inset + 8)
+    height = inset + pad_y + shade_h + skill_h + pad_y + inset
     centre_x = width / 2
     return {"width": int(width), "height": int(height),
             "pad_x": pad_x, "pad_y": pad_y,
             "centre_x": centre_x,
             "shade_x": centre_x, "skill_x": centre_x,
             "frame_thickness": frame_t,
-            "panel_x0": frame_t, "panel_y0": frame_t,
-            "panel_x1": int(width) - frame_t,
-            "panel_y1": int(height) - frame_t,
-            "shade_y": frame_t + pad_y + shade_h // 2,
-            "skill_y": frame_t + pad_y + shade_h + skill_h // 2}
+            "flash_thickness": flash_t,
+            "panel_x0": inset, "panel_y0": inset,
+            "panel_x1": int(width) - inset,
+            "panel_y1": int(height) - inset,
+            "shade_y": inset + pad_y + shade_h // 2,
+            "skill_y": inset + pad_y + shade_h + skill_h // 2}
 
 def region_tuple(region: dict) -> tuple[int, int, int, int]:
     return int(region["x"]), int(region["y"]), int(region["w"]), int(region["h"])
@@ -1043,12 +2422,12 @@ class Match:
     h: int
 
 
-def find_template(image_bgr, template_bgr, threshold: float) -> Optional[Match]:
-    """Best template match in `image_bgr`, or None if below `threshold`.
+def template_best_match(image_bgr, template_bgr) -> Optional[Match]:
+    """Best template match regardless of threshold (debug scores).
 
-    This is what makes the moving buff icon a non-issue: we search the whole
-    buff-bar region every frame instead of watching one fixed spot.
-    """
+    None only when matching is impossible (missing/oversized
+    template). UI auto-hide uses the raw score so --debug can
+    show ui_template_score for UI-window template tuning."""
     import cv2
 
     if image_bgr is None or template_bgr is None:
@@ -1057,12 +2436,27 @@ def find_template(image_bgr, template_bgr, threshold: float) -> Optional[Match]:
     th, tw = template_bgr.shape[:2]
     if tw > iw or th > ih or tw == 0 or th == 0:
         return None
-    result = cv2.matchTemplate(image_bgr, template_bgr, cv2.TM_CCOEFF_NORMED)
+    # Grayscale (1.1.5): ~2.4x faster than colour on the buff bar
+    # (measured 15.8ms -> 6.6ms synthetic 1017x164); template gray
+    # is cached. Icon shape/luminance still discriminates.
+    result = cv2.matchTemplate(_gray_image(image_bgr),
+                               _gray_template(template_bgr),
+                               cv2.TM_CCOEFF_NORMED)
     _min, max_val, _min_loc, max_loc = cv2.minMaxLoc(result)
-    if max_val < threshold:
+    return Match(score=float(max_val), x=int(max_loc[0]),
+                 y=int(max_loc[1]), w=int(tw), h=int(th))
+
+
+def find_template(image_bgr, template_bgr, threshold: float) -> Optional[Match]:
+    """Best template match in `image_bgr`, or None if below `threshold`.
+
+    This is what makes the moving buff icon a non-issue: we search the whole
+    buff-bar region every frame instead of watching one fixed spot.
+    """
+    match = template_best_match(image_bgr, template_bgr)
+    if match is None or match.score < threshold:
         return None
-    return Match(score=float(max_val), x=int(max_loc[0]), y=int(max_loc[1]),
-                 w=int(tw), h=int(th))
+    return match
 
 
 def crop_relative(image_bgr, box: Match, offset: dict):
@@ -1378,6 +2772,38 @@ def digit_templates_present(digits_dir: Path) -> list:
     return [d for d in "0123456789" if (digits_dir / f"{d}.png").exists()]
 
 
+def expected_digit_templates(max_shades=7) -> list:
+    """Digit templates a Shade count can need: 1..max_shades.
+
+    0 Shades = icon absent and no zero is displayed, so there is
+    deliberately no digit-0 template/calibration (1.1.13). Bundled
+    defaults only ship 1-6, so 7 auto-learns (1.1.12).
+    """
+    try:
+        top = int(max_shades)
+    except (TypeError, ValueError):
+        top = 7
+    return [str(d) for d in range(1, max(0, min(9, top)) + 1)]
+
+
+def missing_digit_templates(digits_dir: Path, max_shades=7) -> list:
+    present = set(digit_templates_present(digits_dir))
+    return [d for d in expected_digit_templates(max_shades)
+            if d not in present]
+
+
+def digit_template_status(digits_dir: Path, max_shades=7) -> dict:
+    _expected = expected_digit_templates(max_shades)
+    present = [d for d in digit_templates_present(digits_dir)
+               if d in _expected]
+    missing = missing_digit_templates(digits_dir, max_shades)
+    missing_needed = list(missing)
+    return {"present": present, "missing": missing,
+            "missing_needed": missing_needed,
+            "label": (f"Calibrated: {' '.join(present) or 'none'}"
+                      f"  |  Missing: {' '.join(missing) or 'none'}")}
+
+
 def _trim_bright(image_bgr):
     """Crop to bright-pixel bbox (digit shape), or None if no bright px."""
     import cv2
@@ -1569,6 +2995,35 @@ def _accept_template_scores(scores: dict, threshold: float = 0.35,
     return best_digit, best_digit, best_score, margin, "accepted"
 
 
+_digit_template_cache = {}
+
+
+def load_digit_templates(digits_dir: Path, present=None) -> dict:
+    """Calibrated digit templates, cached by file mtimes (1.1.5:
+    previously re-read from disk on EVERY tick)."""
+    import cv2
+    if present is None:
+        present = digit_templates_present(digits_dir)
+    stamp = []
+    for d in present:
+        try:
+            stamp.append((d, (digits_dir / f"{d}.png").stat().st_mtime))
+        except OSError:
+            stamp.append((d, None))
+    key = str(digits_dir)
+    hit = _digit_template_cache.get(key)
+    if hit is not None and hit[0] == tuple(stamp):
+        return hit[1]
+    templates = {}
+    for d in present:
+        tmpl = cv2.imread(str(digits_dir / f"{d}.png"),
+                          cv2.IMREAD_COLOR)
+        if tmpl is not None:
+            templates[d] = tmpl
+    _digit_template_cache[key] = (tuple(stamp), templates)
+    return templates
+
+
 def _digit_template_read(crop_bgr, digits_dir: Path,
                          threshold: float = 0.35, max_shades=7):
     """(value_or_None, debug_text, best_value_or_None).
@@ -1584,11 +3039,7 @@ def _digit_template_read(crop_bgr, digits_dir: Path,
     present = digit_templates_present(digits_dir)
     if not present:
         return None, "", None
-    templates = {}
-    for d in present:
-        tmpl = cv2.imread(str(digits_dir / f"{d}.png"), cv2.IMREAD_COLOR)
-        if tmpl is not None:
-            templates[d] = tmpl
+    templates = load_digit_templates(digits_dir, present)
     if not templates:
         return None, "", None
     candidates = _candidate_digit_crops(crop_bgr)
@@ -1670,15 +3121,145 @@ def digit_template_digits_debug(crop_bgr, digits_dir: Path,
 def digit_template_digits(crop_bgr, digits_dir: Path,
                           threshold: float = 0.35,
                           max_shades=7) -> Optional[int]:
-    """Match user-calibrated digit crops (digits/0.png ... 9.png)."""
+    """Match user-calibrated digit crops (digits/1.png ... 7.png)."""
     return digit_template_digits_debug(
         crop_bgr, digits_dir, threshold, max_shades)[0]
+
+
+def _looks_like_digit_seven(crop_bgr) -> bool:
+    """Shape sanity for auto-learning 7 (1.1.12).
+
+    A game-font 7 is a wide top bar with a diagonal down-left and
+    essentially no bottom bar. That rejects the two dangerous OCR
+    confusions: 1 (narrow, ink all the way down the stem) and 2
+    (heavy bottom bar). Conservative: failing only delays learning.
+    """
+    import cv2
+    import numpy as np
+
+    trimmed = _trim_bright(crop_bgr)
+    if trimmed is None:
+        return False
+    gray = cv2.cvtColor(trimmed, cv2.COLOR_BGR2GRAY)
+    ink = gray > 90
+    h, w = ink.shape
+    if h < 6 or w < 4 or not ink.any():
+        return False
+    if not (0.35 <= w / h <= 1.05):
+        return False
+    total = float(ink.sum())
+    top = ink[:max(1, int(round(h * 0.25)))]
+    bottom = ink[int(h * 0.8):]
+    # Top bar: a good share of the ink, spanning most of the width.
+    if top.sum() / total < 0.22:
+        return False
+    top_cols = np.where(top.any(axis=0))[0]
+    if len(top_cols) == 0 or (top_cols.max() - top_cols.min() + 1) < 0.7 * w:
+        return False
+    # No bottom bar (2/3/5/6/8/9/0 all have one; 7 does not).
+    if bottom.sum() / total > 0.18:
+        return False
+    return True
+
+
+class DigitAutoLearner:
+    """Auto-learn a missing digit template from OCR (1.1.12).
+
+    Stephane cannot pause the game at 7 Shades to calibrate by hand,
+    so while a needed digit template is missing, consistent OCR
+    reads of that digit are collected: 3 reads within 15s whose
+    digit crops are mutually similar (>=0.80 shape score), with the
+    7-shape sanity check for digit 7. The medoid crop is then saved
+    as digits/<digit>.png. Never overwrites an existing template.
+    """
+
+    def __init__(self, required: int = 3, window_seconds: float = 15.0,
+                 similarity: float = 0.80):
+        self.required = max(2, int(required))
+        self.window = float(window_seconds)
+        self.similarity = float(similarity)
+        self._pending: dict = {}   # digit str -> [(time, crop)]
+
+    def pending_count(self, digit) -> int:
+        return len(self._pending.get(str(digit), []))
+
+    def observe(self, digit, crop_bgr, digits_dir: Path, now=None,
+                ocr_value=None, best_template=None):
+        """(saved_path_or_None, status_text) for one OCR read."""
+        import time as _time
+
+        digit = str(digit)
+        if ocr_value is None or int(ocr_value) != int(digit):
+            return None, "auto-learn: OCR did not read the digit"
+        target = Path(digits_dir) / f"{digit}.png"
+        if target.exists():
+            self._pending.pop(digit, None)
+            return None, f"auto-learn: digit {digit} already calibrated"
+        if crop_bgr is None or getattr(crop_bgr, "size", 0) == 0:
+            return None, "auto-learn: no crop"
+        # Reduce a number strip to its centremost digit component.
+        cand = crop_bgr
+        if crop_bgr.shape[1] > crop_bgr.shape[0] * 1.6:
+            comps = _candidate_digit_crops(crop_bgr)
+            if comps:
+                centre = crop_bgr.shape[1] / 2.0
+                cand = min(comps, key=lambda xc: abs(
+                    xc[0] + xc[1].shape[1] / 2 - centre))[1]
+        trimmed = _trim_bright(cand)
+        if trimmed is None or trimmed.shape[0] < 6 or trimmed.shape[1] < 3:
+            return None, "auto-learn: crop too small/empty"
+        if digit == "7" and not _looks_like_digit_seven(cand):
+            self._pending.pop(digit, None)
+            return None, ("auto-learn: crop does not look like 7 "
+                          "(shape check), not learning")
+        now = _time.monotonic() if now is None else float(now)
+        cluster = [(t, c) for t, c in self._pending.get(digit, [])
+                   if now - t <= self.window]
+        # Keep only crops similar to this one; a dissimilar crop
+        # starts a fresh cluster (different digit/artefact).
+        cluster = [(t, c) for t, c in cluster
+                   if _digit_shape_score(c, cand) >= self.similarity]
+        cluster.append((now, cand.copy()))
+        self._pending[digit] = cluster
+        if len(cluster) < self.required:
+            return None, (f"auto-learn digit {digit}: "
+                          f"{len(cluster)}/{self.required} consistent "
+                          f"OCR reads")
+        # Medoid: crop most similar to the others, saved trimmed
+        # with 1px black padding like manual calibration.
+        crops = [c for _t, c in cluster]
+        medoid = max(crops, key=lambda c: sum(
+            _digit_shape_score(c, o) for o in crops))
+        import cv2
+        import numpy as np
+
+        img = _trim_bright(medoid)
+        img = cv2.copyMakeBorder(img, 1, 1, 1, 1,
+                                 cv2.BORDER_CONSTANT, value=(0, 0, 0))
+        Path(digits_dir).mkdir(parents=True, exist_ok=True)
+        if target.exists():      # raced with manual calibration
+            self._pending.pop(digit, None)
+            return None, f"auto-learn: digit {digit} already calibrated"
+        tmp = Path(digits_dir) / f".{digit}.autolearn.tmp.png"
+        if not cv2.imwrite(str(tmp), img):
+            return None, f"auto-learn: could not write {tmp}"
+        tmp.replace(target)
+        _digit_template_cache.pop(str(digits_dir), None)
+        self._pending.pop(digit, None)
+        return target, (f"AUTO-LEARNED digit {digit} template from "
+                        f"{len(cluster)} consistent OCR reads -> "
+                        f"{target} (no manual calibration needed)")
+
+
+_DIGIT_AUTO_LEARNER = DigitAutoLearner()
+
 
 class ShadeSmoother:
     """Require N consecutive identical reads before changing the display.
 
-    Kills one-frame OCR flicker (e.g. a single 7 among 1s). At 8 fps
-    with N=2 a real change shows after ~0.25s. Absent (0) and the
+    Kills one-frame OCR flicker (e.g. a single 7 among 1s). At
+    20 fps with N=2 a real change shows after ~50-100ms. Absent
+    (0) and the
     first read display immediately; absent also resets state.
     """
 
@@ -1738,14 +3319,32 @@ def read_shade_detailed(buff_region_bgr, shade_template_bgr, cfg: dict,
         # them over OCR when present. Implausible results (>max_shades,
         # e.g. OCR "41" for real "1" with max 7) are never accepted.
         digits_dir = BASE_DIR / cfg["digits_dir"]
+        missing_needed = missing_digit_templates(digits_dir, max_shades)
+        if missing_needed:
+            raw = (raw + " " if raw else "") + (
+                f"WARNING missing digit templates "
+                f"{','.join(missing_needed)} - a real "
+                f"{'/'.join(missing_needed)} may read as another digit "
+                f"(7 as 2); calibrate digit "
+                f"{missing_needed[0]} (Settings > Calibration)")
         if digit_templates_present(digits_dir):
-            number, raw, best_template = _digit_template_read(
+            number, raw_t, best_template = _digit_template_read(
                 crop, digits_dir,
                 float(cfg.get("digit_template_threshold", 0.35)),
                 max_shades)
-            if number is not None:
+            raw = (raw + " " if raw else "") + raw_t
+            if number is not None and not missing_needed:
                 source = "digit-templates"
                 raw += f" accepted={number} via digit-templates"
+            elif number is not None:
+                # 1.1.11 OCR sanity: template set incomplete, so an
+                # accepted template may be a force-match (7->2). Hold
+                # as fallback, let OCR arbitrate; OCR wins on
+                # disagreement, template kept if OCR unreadable.
+                best_template = number
+                number = None
+                raw += (f" template={best_template} held pending OCR "
+                        f"(missing {','.join(missing_needed)})")
         if number is None and ocr_fn is not None:
             candidate = ocr_fn(crop)
             if _plausible_shades(candidate, max_shades):
@@ -1760,6 +3359,25 @@ def read_shade_detailed(buff_region_bgr, shade_template_bgr, cfg: dict,
             if _plausible_shades(ocr_number, max_shades):
                 number, source = int(ocr_number), "ocr"
                 raw += f" accepted={number} via ocr"
+                if missing_needed and best_template is not None \
+                        and int(best_template) != number:
+                    raw += (f" (OCR overrode template "
+                            f"{best_template}; missing digit "
+                            f"{','.join(missing_needed)})")
+        if (number is not None and source in ("ocr", "ocr_fn")
+                and str(number) in missing_needed
+                and not truncated):
+            # 1.1.12 auto-learn: Stephane cannot pause at 7 Shades
+            # to calibrate, so 3 consistent OCR reads of a missing
+            # digit save its template automatically (guarded by
+            # crop similarity + the 7-shape check; never overwrites).
+            _saved, _learn = _DIGIT_AUTO_LEARNER.observe(
+                number, crop, digits_dir, ocr_value=number,
+                best_template=best_template)
+            raw = (raw + " " if raw else "") + _learn
+            if _saved is not None:
+                print(f"[info] {_learn}")
+                source = "ocr+auto-learned"
         if number is None and _plausible_shades(best_template, max_shades):
             # OCR also rejected/unreadable: best template shape wins
             # over assume-one.
@@ -1829,41 +3447,19 @@ def _perimeter_points(w: int, h: int, d: int):
     return pts
 
 
-def _glory_arc(yellow, cfg: dict):
-    """Measure the bright-yellow Glory arc around the icon.
-
-    The bar starts at TOP-CENTRE and fills clockwise. We bin bright
-    yellow pixels in the icon's outer ring by angle (clockwise from
-    top-centre, 1-degree bins) and take the CONTIGUOUS run from the
-    start, tolerating gaps up to 7 degrees (corner art, keybind label,
-    anti-aliasing). Contiguous-from-start is the Glory measure: stray
-    yellow elsewhere (frame highlights, art) cannot inflate it, unlike
-    the old total-arc fraction with 3x3 dilation, which counted the
-    bronze frame and read high / triggered READY early.
-
-    Anchors (real crops, strict bright-yellow mask): full Glory
-    contiguous = 0.994, ~50% Glory = 0.522, bar erased = 0.000.
-    Assumes a TIGHT eclipse-icon calibration box (icon fills the box,
-    as in the fixture crops); extra margin shifts the ring/centre and
-    dilutes the reading - recalibrate tight if % is way off.
-
-    Returns (contiguous_fraction, -1, contiguous_fraction); the middle
-    value was the old perimeter inset, kept for debug compatibility.
-    """
+def _glory_arc_once(yellow) -> float:
+    """Contiguous clockwise bright-yellow arc from top-centre."""
     import numpy as np
-
     h, w = yellow.shape
     if h < 8 or w < 8 or not yellow.any():
-        return 0.0, -1, 0.0
-    yy, xx = np.mgrid[0:h, 0:w]
-    cx, cy = (w - 1) / 2.0, (h - 1) / 2.0
-    dx = (xx - cx) / (w / 2.0)
-    dy = (yy - cy) / (h / 2.0)
+        return 0.0
+    ys, xs = np.nonzero(yellow)
+    dx = (xs - (w - 1) / 2.0) / (w / 2.0)
+    dy = (ys - (h - 1) / 2.0) / (h / 2.0)
     cheb = np.maximum(np.abs(dx), np.abs(dy))
-    ring = yellow & (cheb >= 0.72) & (cheb <= 1.02)
+    ring = (cheb >= 0.72) & (cheb <= 1.02)
     if not ring.any():
-        return 0.0, -1, 0.0
-    # Angle clockwise from top-centre: top = -90 deg in atan2 terms.
+        return 0.0
     ang = (np.degrees(np.arctan2(dy[ring], dx[ring])) + 90.0) % 360.0
     bins = np.zeros(360, dtype=bool)
     bins[ang.astype(int) % 360] = True
@@ -1876,8 +3472,50 @@ def _glory_arc(yellow, cfg: dict):
             gap += 1
             if gap > 7:
                 break
-    contiguous = run / 360.0
-    return float(contiguous), -1, float(contiguous)
+    return run / 360.0
+
+
+def _glory_arc(yellow, cfg: dict):
+    """Measure the bright-yellow Glory arc around the icon.
+
+    Bar starts at TOP-CENTRE, fills clockwise; contiguous run
+    from start (7-degree gap tolerance) is the Glory measure.
+    Anchors: full = 0.994, ~50% = 0.522, erased = 0.000.
+
+    1.1.3 misaligned-crop rescue: a loose/offset calibration box
+    (Stephane's 72x77 box around a 62x62 icon) shifts the ring
+    centre so full Glory read ~0-11%. If the tight reading is low
+    but there is clearly a lot of bright yellow (full-bar amount),
+    search near-square sub-crops for one whose arc is essentially
+    complete and accept ONLY that (>=0.95); partial readings are
+    never inflated by the search. Primary fix is still the
+    correct calibrated region (config repair).
+    Returns (contiguous_fraction, inset, contiguous_fraction)."""
+    arc = _glory_arc_once(yellow)
+    if arc >= 0.90:
+        return float(arc), -1, float(arc)
+    h, w = yellow.shape
+    if h < 24 or w < 24 or float(yellow.mean()) < 0.035:
+        return float(arc), -1, float(arc)
+    best, best_inset = arc, -1
+    for top in range(0, 13, 3):
+        for bottom in range(0, 13, 3):
+            hh = h - top - bottom
+            if hh < 0.75 * h:
+                continue
+            for left in range(0, 13, 3):
+                for right in range(0, 13, 3):
+                    ww = w - left - right
+                    if ww < 0.75 * w or not (0.90 <= ww / hh <= 1.11):
+                        continue
+                    sub = yellow[top:h - bottom or None,
+                                 left:w - right or None]
+                    cand = _glory_arc_once(sub)
+                    if cand > best:
+                        best, best_inset = cand, top
+    if best >= 0.95:
+        return float(best), int(best_inset), float(best)
+    return float(arc), -1, float(arc)
 
 
 def classify_eclipse_icon(icon_bgr, cfg: dict) -> Optional[EclipseColour]:
@@ -2017,13 +3655,33 @@ def grab_region(sct, region: dict):
     return frame[:, :, :3].copy()     # BGR
 
 
-def load_template(filename: str):
+def load_template(filename: str, base_dir=None):
     import cv2
 
-    path = BASE_DIR / filename
+    base = Path(base_dir) if base_dir is not None else BASE_DIR
+    path = base / filename
     if not path.exists():
         return None
     return cv2.imread(str(path), cv2.IMREAD_COLOR)
+
+
+def load_ui_templates(cfg: dict, base_dir=None, log=print) -> dict:
+    """Load all UI templates, logging each one's status.
+
+    1.1.3: previously silent - a missing file / lost region left
+    ui_template_score=None with no clue which link broke."""
+    base = Path(base_dir) if base_dir is not None else BASE_DIR
+    templates, status = {}, ui_template_status(cfg, base)
+    for name in UI_TEMPLATE_NAMES:
+        filename = cfg.get(f"ui_{name}_template", f"ui_{name}.png")
+        templates[f"ui_{name}"] = load_template(filename, base)
+        tpl = templates[f"ui_{name}"]
+        size = (f"{tpl.shape[1]}x{tpl.shape[0]}" if tpl is not None
+                else "MISSING")
+        log(f"[info] UI template {name}: {filename} {size} "
+            f"region={status[name]['region']} "
+            f"status={status[name]['label']}")
+    return templates
 
 
 # --------------------------------------------------------------------------
@@ -2031,7 +3689,7 @@ def load_template(filename: str):
 # --------------------------------------------------------------------------
 
 CALIBRATE_TARGETS = {
-    # "digit" handled specially: --calibrate digit <0-9> -> digits/<n>.png
+    # "digit" handled specially: --calibrate digit <1-7> -> digits/<n>.png
     "buff-region": ("buff_region", None),
     "skill-region": ("skill_region", None),
     "eclipse-icon": ("eclipse_icon_region", None),
@@ -2040,6 +3698,16 @@ CALIBRATE_TARGETS = {
     "eclipse-cooldown": (None, "eclipse_cooldown_template"),
     "eclipse-active": (None, "eclipse_active_template"),
     "eclipse-active-skill": (None, "eclipse_active_skill_template"),
+    # UI-window templates: save template + expanded search region;
+    # any match hides overlay (see hide_when_ui_open).
+    "ui-inventory": ("ui_inventory_region", "ui_inventory_template"),
+    "ui-stash": ("ui_stash_region", "ui_stash_template"),
+    "ui-tree": ("ui_tree_region", "ui_tree_template"),
+    "ui-map": ("ui_map_region", "ui_map_template"),
+    "ui-character": ("ui_character_region", "ui_character_template"),
+    "ui-last-bastion": ("ui_last_bastion_region",
+                        "ui_last_bastion_template"),
+    "ui-hire-units": ("ui_hire_units_region", "ui_hire_units_template"),
 }
 
 
@@ -2080,6 +3748,8 @@ def calibrate(target: str, digit: Optional[str] = None) -> None:
         frame = np.asarray(sct.grab(monitor))[:, :, :3].copy()  # BGR
     height, width = frame.shape[:2]
 
+    print(f"[info] calibration window: target={target} digit={digit} "
+          f"screenshot={width}x{height} - drag a box, Esc cancels")
     root = tk.Tk()
     root.title("PoE2 Overlay Calibration")
     root.attributes("-fullscreen", True)
@@ -2095,6 +3765,9 @@ def calibrate(target: str, digit: Optional[str] = None) -> None:
         font=("Segoe UI", 16, "bold"),
         text=(f"Drag a TIGHT box around digit {digit} under the Shade icon"
               if target == "digit" else
+              "Drag a TIGHT box around a FIXED header/title element "
+              "of this UI window (only visible while it is open)"
+              if target.startswith("ui-") else
               f"Drag a box for: {target}") + "   (Esc to cancel)")
 
     start: dict = {}
@@ -2113,20 +3786,30 @@ def calibrate(target: str, digit: Optional[str] = None) -> None:
             canvas.coords(rect_id[0], start["x"], start["y"], event.x, event.y)
 
     def on_release(event):
+        if "x" not in start:
+            return
         x0, x1 = sorted((start["x"], event.x))
         y0, y1 = sorted((start["y"], event.y))
         selection.update(x=x0, y=y0, w=x1 - x0, h=y1 - y0)
         root.destroy()
 
+    root.focus_force()
+    canvas.focus_set()
     canvas.bind("<ButtonPress-1>", on_press)
     canvas.bind("<B1-Motion>", on_drag)
     canvas.bind("<ButtonRelease-1>", on_release)
-    root.bind("<Escape>", lambda _e: root.destroy())
+    def _cancel(_e=None):
+        print("[info] calibration cancelled (Esc)")
+        root.destroy()
+
+    root.bind("<Escape>", _cancel)
+    canvas.bind("<Escape>", _cancel)
     root.mainloop()
 
     if not selection or selection["w"] < 4 or selection["h"] < 4:
-        print("Calibration cancelled (no box dragged).")
+        print("[info] calibration cancelled (no box dragged).")
         return
+    print(f"[info] calibration selection: {selection}")
 
     if target == "digit":
         crop = frame[selection["y"]:selection["y"] + selection["h"],
@@ -2158,12 +3841,37 @@ def calibrate(target: str, digit: Optional[str] = None) -> None:
         out_dir.mkdir(exist_ok=True)
         out = out_dir / f"{digit}.png"
         cv2.imwrite(str(out), crop)
+        _still = missing_digit_templates(
+            out_dir, cfg.get("max_shades", 7))
         print(f"Saved digit template {out} ({crop.shape[1]}x{crop.shape[0]} "
-              f"px). Digit templates are preferred over OCR. Calibrate "
-              "each digit you actually see (1-9, and 0 if counts hit 10+).")
+              f"px). Digit templates are preferred over OCR. "
+              + (f"Still missing: {','.join(_still)} - calibrate each "
+                 f"with that many Shades up."
+                 if _still else
+                 "All digits 1-7 calibrated."))
         return
     region_key, template_key = CALIBRATE_TARGETS[target]
-    if region_key:
+    if target.startswith("ui-"):
+        crop = frame[selection["y"]:selection["y"] + selection["h"],
+                     selection["x"]:selection["x"] + selection["w"]]
+        out = BASE_DIR / cfg.get(template_key, f"{target}.png")
+        cv2.imwrite(str(out), crop)
+        cfg[region_key] = expanded_search_region(
+            selection, cfg.get("ui_search_margin_px", 24),
+            screen_w=width, screen_h=height)
+        save_config(cfg)
+        print(f"Saved UI template {out} ({selection['w']}x"
+              f"{selection['h']} px) and {region_key}="
+              f"{cfg[region_key]} to {CONFIG_PATH}. With 'Hide when "
+              "UI window open' ON, a match hides the overlay. "
+              "Restart/reopen: startup log must list this template "
+              "as calibrated; --debug ui check shows its score "
+              "open vs closed. Template must be a TIGHT box on a "
+              "FIXED header/title element only - if the open "
+              "score stays low, recalibrate tighter (exclude "
+              "items, currency, or text that changes) or lower "
+              "Settings -> UI template threshold.")
+    elif region_key:
         cfg[region_key] = selection
         save_config(cfg)
         print(f"Saved {region_key} = {selection} to config.json")
@@ -2214,7 +3922,7 @@ def set_click_through(window, enabled: bool) -> bool:
 
 TRAY_MENU_SPEC = (
     ("Settings...", "settings", True),        # default = double-click
-    ("Show/Hide overlay", "toggle_visibility", False),
+    ("Show/Hide overlay (F10)", "toggle_visibility", False),
     ("Toggle click-through", "toggle_clickthrough", False),
     (None, None, False),                      # separator
     ("Quit", "quit", False),
@@ -2266,16 +3974,87 @@ def dispatch_tray_action(action, handlers: dict) -> bool:
     return True
 
 
-def resolve_overlay_visibility(auto_show, manual_visibility,
-                               settings_open: bool = False) -> bool:
-    """Final show/hide: Settings open always shows; a tray
-    Show/Hide choice (manual True/False) overrides PoE-only
-    auto visibility; otherwise the auto decision stands."""
-    if settings_open:
+def drag_visibility_active(dragging, drag_until, now,
+                           overlay_focused: bool = False) -> bool:
+    """True while dragging, in the post-drag grace window, or
+    while the overlay itself has focus (1.1.10 drag fix).
+
+    Clicking the overlay to drag it takes foreground focus away
+    from PoE 2, so the PoE-only check hid it mid-drag (it moved
+    but was invisible until the character moved / PoE refocused).
+    """
+    if dragging or overlay_focused:
         return True
+    try:
+        return float(now) < float(drag_until or 0.0)
+    except (TypeError, ValueError):
+        return False
+
+
+def visibility_decision(auto_show, manual_visibility,
+                        settings_open: bool = False,
+                        ui_hidden: bool = False,
+                        startup_visible: bool = False,
+                        dragging: bool = False):
+    """Single-source show/hide decision -> (show, reason).
+
+    Priority: Settings open > dragging/recently dragged/overlay
+    focused (never hide mid-drag) > F10 manual > startup-visible
+    (until PoE 2 first focused, so the overlay never starts
+    hidden) > PoE-only auto AND not UI-hidden. Reason is logged
+    on change so "why is it hidden/shown" is answerable."""
+    if settings_open:
+        return True, "settings-open"
+    if dragging:
+        return True, "dragging"
     if manual_visibility is not None:
-        return bool(manual_visibility)
-    return bool(auto_show)
+        return bool(manual_visibility), (
+            "manual-show" if manual_visibility else "manual-hide")
+    if startup_visible:
+        return True, "startup-visible"
+    if not auto_show:
+        return False, "poe-not-focused"
+    if ui_hidden:
+        return False, "ui-window-open"
+    return True, "auto-visible"
+
+
+def resolve_overlay_visibility(auto_show, manual_visibility,
+                               settings_open: bool = False,
+                               ui_hidden: bool = False,
+                               startup_visible: bool = False,
+                               dragging: bool = False) -> bool:
+    return visibility_decision(
+        auto_show, manual_visibility, settings_open=settings_open,
+        ui_hidden=ui_hidden, startup_visible=startup_visible,
+        dragging=dragging)[0]
+
+
+def initial_visibility_state(cfg: dict) -> dict:
+    """Session visibility at launch: ALWAYS visible (1.1.3).
+
+    F10/manual state is session-only; any saved visibility keys
+    in cfg are ignored (load_config strips them). startup_visible
+    keeps the overlay up until PoE 2 is first focused, then
+    PoE-only + UI auto-hide take over."""
+    return {"manual_visibility": None, "overlay_visible": True,
+            "startup_visible": True, "ui_hidden": False,
+            "window_shown": False, "visibility_reason": "startup"}
+
+
+def next_manual_visibility(manual_visibility, currently_visible):
+    """F10/tray toggle state machine.
+
+    Auto visible -> force hide. Auto hidden (PoE/UI) -> force
+    show. Force hide -> back to auto (None). Force show -> force
+    hide. 1.1.4: force-show PERSISTS until F10 again (never
+    cleared by PoE focus changes - that made F10 useless in
+    game, where PoE is always the foreground window)."""
+    if manual_visibility is False:
+        return None
+    if manual_visibility is True:
+        return False
+    return False if currently_visible else True
 
 
 def make_tray_icon_image(size: int = 64):
@@ -2673,16 +4452,25 @@ def _window_position(root, position=None) -> tuple[int, int]:
 
 
 def sync_background_window(root, bg_window, width, height,
-                           panel_bg, bg_alpha, position=None) -> bool:
+                           panel_bg, bg_alpha, position=None,
+                           offset_x: int = 0, offset_y: int = 0) -> bool:
     """Sync the smooth-alpha background window under the text window.
 
-    Same position/size as the text window, panel colour, window
+    Panel rect inside the text window (offset by the reserved
+    frame band, 1.1.10, so the background fits INSIDE the frame
+    instead of extending past its outer edge), panel colour, window
     alpha = overall * background opacity (real per-window alpha,
     no dither). Hidden entirely at alpha 0 (floating text), and
     never shown while the text window is withdrawn (PoE-only /
     calibration hide both). Only touches Tk when something
     actually changed, so the 8fps tick does not churn geometry or
     z-order. Returns True if the background window is in use.
+
+    BUG FIXED 1.1.2: alpha is re-applied on EVERY sync, even when
+    the cached state tuple is unchanged. Windows/Tk can drop or
+    reset a layered window's alpha (hide/show, focus, DWM) while
+    our cache still says "already applied", leaving the panel
+    dimmed until a move/settings change altered the tuple.
     """
     if bg_window is None:
         return False
@@ -2693,9 +4481,13 @@ def sync_background_window(root, bg_window, width, height,
                 bg_window._sync_state = "hidden"
             return True
         x, y = _window_position(root, position)
+        x, y = x + int(offset_x), y + int(offset_y)
         state = (int(width), int(height), int(x), int(y),
                  panel_bg, round(float(bg_alpha), 4))
         if getattr(bg_window, "_sync_state", None) == state:
+            # State unchanged, but alpha may have drifted/reset
+            # underneath us - re-assert it every tick (cheap).
+            bg_window.attributes("-alpha", float(bg_alpha))
             return True
         bg_window.configure(bg=panel_bg)
         bg_window.attributes("-alpha", float(bg_alpha))
@@ -2714,7 +4506,6 @@ def sync_background_window(root, bg_window, width, height,
 
 
 def apply_overlay_style(root, canvas, items: dict, cfg: dict,
-                        flash: bool = False,
                         eclipse_display=None,
                         bg_window=None,
                         position=None) -> None:
@@ -2740,7 +4531,7 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
     colour (same background opacity) until Eclipse leaves the
     state; text flips to a contrasting colour when needed (bright
     panel) and the panel is at least half-opaque. READY toggle
-    off = brief solid flash. READY/ACTIVE style "frame" instead
+    off = normal background. READY/ACTIVE style "frame" instead
     keeps the normal panel (no text flip) and draws a solid frame
     rectangle around the panel edge on the TEXT canvas (alpha =
     overall opacity, so the frame stays full-strength even at
@@ -2751,13 +4542,11 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
     """
     import tkinter.font as tkfont
 
-    panel = overlay_panel_style(cfg, eclipse_display, flash)
+    panel = overlay_panel_style(cfg, eclipse_display)
     bg = panel["bg"]
     alphas = overlay_alphas(cfg)
-    # Panel alpha from the PANEL's opacity (flash panel = solid,
-    # keep-bg READY/ACTIVE panels respect the slider).
     bg_alpha = alphas["overall"] * panel["bg_opacity"]
-    ready_text = panel_text_colour(cfg, eclipse_display, flash)
+    ready_text = panel_text_colour(cfg, eclipse_display)
     shade_size, skill_size = overlay_font_sizes(cfg)
     root.attributes("-alpha", alphas["text_alpha"])
     keyed = False
@@ -2795,6 +4584,7 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
         sizes["shade"][0], sizes["shade"][1],
         sizes["skill"][0], sizes["skill"][1], cfg)
     width, height = layout["width"], layout["height"]
+    root._overlay_layout = layout  # drag moves bg panel rect too
     canvas.configure(width=width, height=height)
     if keyed:
         # Panel is the background window; no rectangle on the text
@@ -2817,7 +4607,8 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
         if panel.get("frame_visible") and panel.get("frame_thickness"):
             t = panel["frame_thickness"]
             reserved = panel.get("frame_reserved_thickness", t)
-            inset = max(0, reserved - t) / 2 + t / 2
+            inset = (layout.get("flash_thickness", 0)
+                     + max(0, reserved - t) / 2 + t / 2)
             canvas.itemconfig(frame_item, state="normal", fill="",
                               outline=panel["frame_colour"], width=t)
             canvas.coords(frame_item, inset, inset,
@@ -2825,6 +4616,32 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
             canvas.tag_raise(frame_item)
         else:
             canvas.itemconfig(frame_item, state="hidden")
+    # READY flash (1.1.15): bright outer band AROUND the existing
+    # border, in the reserved flash band. Intensity from the
+    # envelope; colour blends toward white at peaks and the stroke
+    # thins as it fades. Static frame/panel underneath unchanged.
+    flash_item = items.get("flash")
+    if flash_item is not None:
+        _flash_t = layout.get("flash_thickness", 0)
+        _started = getattr(root, "_ready_flash_started", None)
+        _intensity = 0.0
+        if _flash_t and _started is not None:
+            _intensity = ready_flash_intensity(
+                time.monotonic() - _started, ready_flash_seconds(cfg))
+        if _flash_t and _intensity > 0.03:
+            _w = max(2, int(round(_flash_t * (0.45 + 0.55 * _intensity))))
+            _colour = blend_colour(
+                "#ffffff",
+                _valid_colour(cfg.get("ready_flash_colour"), "#FFF3A0"),
+                _intensity)
+            _inset = _flash_t / 2
+            canvas.itemconfig(flash_item, state="normal", fill="",
+                              outline=_colour, width=_w)
+            canvas.coords(flash_item, _inset, _inset,
+                          width - _inset, height - _inset)
+            canvas.tag_raise(flash_item)
+        else:
+            canvas.itemconfig(flash_item, state="hidden")
     # Both lines centred horizontally in the panel.
     for _name in ("shade", "skill"):
         canvas.itemconfig(items[_name], anchor="center")
@@ -2834,7 +4651,19 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
     # (gold-on-gold is unreadable). Otherwise restore the colours
     # set_text last chose, so toggling a keep-bg option off in
     # Settings recolours immediately, not next capture tick.
-    preferred = getattr(root, "_preferred_text_colours", {})
+    preferred = dict(getattr(root, "_preferred_text_colours", {}))
+    # 1.1.14: Shade colour depends on count + per-count opacity
+    # blended toward THIS panel bg, so recompute it here (Settings
+    # slider moves preview live via _shade_preview_count, without
+    # waiting for the next capture tick / matching count).
+    _preview = getattr(root, "_shade_preview_count", None)
+    if _preview is not None:
+        preferred["shade"] = shade_colour_for_count(
+            dict(cfg, shade_colours_enabled=True), _preview,
+            panel_bg=bg)
+    elif hasattr(root, "_shade_count"):
+        preferred["shade"] = shade_colour_for_count(
+            cfg, root._shade_count, panel_bg=bg)
     for name in ("shade", "skill"):
         if ready_text is not None:
             canvas.itemconfig(items[name], fill=ready_text)
@@ -2847,8 +4676,14 @@ def apply_overlay_style(root, canvas, items: dict, cfg: dict,
     pos_x, pos_y = _window_position(root, position)
     root.geometry(format_overlay_geometry(pos_x, pos_y, width, height))
     if keyed:
-        sync_background_window(root, bg_window, width, height,
-                               bg, bg_alpha, position=(pos_x, pos_y))
+        # Background = panel rect INSIDE the frame band (1.1.10),
+        # not the full window: it must not stick out past the frame.
+        sync_background_window(
+            root, bg_window,
+            layout["panel_x1"] - layout["panel_x0"],
+            layout["panel_y1"] - layout["panel_y0"],
+            bg, bg_alpha, position=(pos_x, pos_y),
+            offset_x=layout["panel_x0"], offset_y=layout["panel_y0"])
 
 
 def apply_settings_theme(win, theme: str) -> None:
@@ -2900,6 +4735,11 @@ def apply_settings_theme(win, theme: str) -> None:
                                  fieldbackground=palette["entry_bg"],
                                  insertbackground=palette["fg"],
                                  buttonbackground=palette["button_bg"])
+            elif cls == "Menubutton":
+                widget.configure(bg=palette["button_bg"],
+                                 fg=palette["fg"],
+                                 activebackground=palette["active_bg"],
+                                 activeforeground=palette["fg"])
             elif cls == "Scrollbar":
                 widget.configure(bg=palette["button_bg"],
                                  troughcolor=palette["trough"],
@@ -2911,8 +4751,48 @@ def apply_settings_theme(win, theme: str) -> None:
 
     walk(win)
 
+def settings_reopen_action(exists: bool, viewable: bool) -> str:
+    """What opening Settings must do with an existing window.
+
+    BUG FIXED 1.1.1: calibration withdraw()s Settings and never
+    restored it; reopening only lift()ed the withdrawn window,
+    which does not show it - Settings was unreachable until
+    relaunch. Withdrawn-but-alive must deiconify()."""
+    if not exists:
+        return "create"
+    return "lift" if viewable else "deiconify"
+
+
+@dataclass
+class CalibrationSession:
+    """Calibration in-flight state: tick must not re-show the
+    overlay over the calibration screen, and finishing/cancelling
+    ALWAYS restores Settings (it was withdrawn for the screenshot).
+    """
+    active: bool = False
+    target: str = ""
+    settings_was_open: bool = False
+
+    def start(self, target: str, settings_was_open: bool) -> bool:
+        if self.active:
+            return False          # already calibrating; ignore clicks
+        self.active = True
+        self.target = str(target)
+        self.settings_was_open = bool(settings_was_open)
+        return True
+
+    def finish(self) -> dict:
+        restore = {"restore_settings": self.settings_was_open,
+                   "target": self.target}
+        self.active = False
+        self.target = ""
+        self.settings_was_open = False
+        return restore
+
+
 def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
-                         before_save=None):
+                         before_save=None, get_ui_status=None,
+                         on_restore_defaults=None):
     """Settings UI: size/opacity, colours, per-Shade colours, calibration.
 
     Every change applies live and saves to config.json next to the
@@ -2924,30 +4804,99 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     existing = getattr(root, "_settings_win", None)
     if existing is not None:
         try:
-            existing.lift()
-            existing.focus_force()
-            return existing
+            action = settings_reopen_action(
+                bool(existing.winfo_exists()),
+                bool(existing.winfo_viewable()))
         except Exception:
-            pass
+            action = "create"
+        if action in ("lift", "deiconify"):
+            try:
+                if action == "deiconify":
+                    existing.deiconify()   # withdrawn by calibration
+                existing.lift()
+                existing.focus_force()
+                print(f"[info] Settings window reopened ({action})")
+                return existing
+            except Exception as exc:
+                print(f"[warn] Settings reopen failed ({exc}); "
+                      "creating a fresh window")
+        root._settings_win = None   # stale/destroyed reference
 
     win = tk.Toplevel(root)
     root._settings_win = win
+    print("[info] Settings window opened")
     win.title("PoE2 Overlay Settings")
     win.attributes("-topmost", True)
-    win.resizable(False, True)
-    # Scrollable body: colour rows for 0-7 Shades make this tall.
-    canvas = tk.Canvas(win, width=610, height=680, highlightthickness=0)
-    scrollbar = tk.Scrollbar(win, orient="vertical",
+    win.resizable(True, True)
+    win.minsize(720, 620)
+    win.geometry("840x880")
+    # Bigger, readable text (1.1.8): bump Tk's named fonts, which
+    # every Settings widget uses by default. Absolute sizes, so
+    # reopening Settings never compounds. Headings/tabs set their
+    # own larger fonts below.
+    try:
+        import tkinter.font as _tkfont
+        for _fname, _size in (("TkDefaultFont", 12),
+                              ("TkTextFont", 12),
+                              ("TkMenuFont", 12),
+                              ("TkHeadingFont", 13)):
+            _tkfont.nametofont(_fname).configure(size=_size)
+    except Exception:
+        pass
+    # 1.1.8 tidy-up: tab bar over a scrollable body. One frame per
+    # section; only the selected tab is gridded. Plain tk widgets
+    # (not ttk) so apply_settings_theme colours everything.
+    tab_bar = tk.Frame(win)
+    tab_bar.pack(side="top", fill="x", padx=6, pady=(6, 0))
+    body = tk.Frame(win)
+    body.pack(side="top", fill="both", expand=True)
+    canvas = tk.Canvas(body, width=790, height=780, highlightthickness=0)
+    scrollbar = tk.Scrollbar(body, orient="vertical",
                              command=canvas.yview)
     canvas.configure(yscrollcommand=scrollbar.set)
     canvas.pack(side="left", fill="both", expand=True)
     scrollbar.pack(side="right", fill="y")
-    inner = tk.Frame(canvas)
-    canvas.create_window((0, 0), window=inner, anchor="nw")
-    inner.bind("<Configure>", lambda _e: canvas.configure(
+    holder = tk.Frame(canvas)
+    canvas.create_window((0, 0), window=holder, anchor="nw")
+    holder.bind("<Configure>", lambda _e: canvas.configure(
         scrollregion=canvas.bbox("all")))
     win.bind_all("<MouseWheel>", lambda e: canvas.yview_scroll(
         -1 if e.delta > 0 else 1, "units"))
+    sections = {}
+    for _name in SETTINGS_SECTIONS:
+        _frame = tk.Frame(holder)
+        _frame.grid(row=0, column=0, sticky="nw")
+        _frame.grid_columnconfigure(0, minsize=350)
+        _frame.grid_columnconfigure(1, minsize=300)
+        _frame.grid_remove()
+        sections[_name] = _frame
+    tab_buttons = {}
+    active_tab = {"name": None}
+    font_state = {"tab": 12, "heading": 14, "scale": 1.0,
+                  "after": None}
+    heading_labels = []
+
+    def show_section(name):
+        for _n, _f in sections.items():
+            if _n == name:
+                _f.grid()
+            else:
+                _f.grid_remove()
+        for _n, _b in tab_buttons.items():
+            _b.config(font=("Segoe UI", font_state["tab"],
+                            "bold" if _n == name else "normal"),
+                      relief="sunken" if _n == name else "raised")
+        active_tab["name"] = name
+        canvas.yview_moveto(0)
+        win.update_idletasks()
+        canvas.configure(scrollregion=canvas.bbox("all"))
+
+    for _name in SETTINGS_SECTIONS:
+        _btn = tk.Button(tab_bar, text=_name, padx=12, pady=6,
+                         command=lambda n=_name: show_section(n))
+        _btn.pack(side="left", padx=2)
+        tab_buttons[_name] = _btn
+    inner = sections["General"]
 
     def persist():
         # Sync live state (overlay position) into cfg first, so a
@@ -2972,15 +4921,18 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
 
     def heading(text):
         nonlocal row
-        tk.Label(inner, text=text, font=("Segoe UI", 11, "bold")).grid(
-            row=row, column=0, columnspan=3, sticky="w", padx=10, pady=(10, 2))
+        _lbl = tk.Label(inner, text=text,
+                        font=("Segoe UI", font_state["heading"], "bold"))
+        _lbl.grid(row=row, column=0, columnspan=3, sticky="w",
+                  padx=10, pady=(12, 4))
+        heading_labels.append(_lbl)
         row += 1
 
     def slider(label, key, lo, hi, resolution, fmt="{:.2f}"):
         nonlocal row
         tk.Label(inner, text=label).grid(row=row, column=0, sticky="w",
                                        padx=10)
-        var = tk.DoubleVar(value=float(cfg.get(key, lo)))
+        var = tk.DoubleVar(value=safe_float(cfg.get(key, lo), lo))
         value_label = tk.Label(inner, text=fmt.format(var.get()), width=6)
         value_label.grid(row=row, column=2, padx=(0, 10))
 
@@ -2990,9 +4942,9 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
             changed(save=False)          # live preview, save on release
 
         scale = tk.Scale(inner, from_=lo, to=hi, resolution=resolution,
-                         orient="horizontal", length=220, variable=var,
+                         orient="horizontal", length=290, variable=var,
                          showvalue=False, command=on_slide)
-        scale.grid(row=row, column=1, sticky="ew", pady=2)
+        scale.grid(row=row, column=1, sticky="ew", pady=4)
         scale.bind("<ButtonRelease-1>", lambda _e: persist())
         row += 1
         return var
@@ -3001,10 +4953,10 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
         nonlocal row
         tk.Label(inner, text=label).grid(row=row, column=0, sticky="w",
                                        padx=10)
-        button = tk.Button(inner, text=get(), bg=get(), width=14,
+        button = tk.Button(inner, text=get(), bg=get(), width=16,
                            relief="groove")
         button._keep_bg = True   # theme must not repaint the swatch
-        button.grid(row=row, column=1, sticky="w", pady=2)
+        button.grid(row=row, column=1, sticky="w", pady=4)
 
         def pick():
             _rgb, hex_colour = colorchooser.askcolor(
@@ -3018,7 +4970,20 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
         row += 1
         return button
 
-    heading("Visibility & Settings theme")
+    # Controls below are created in their original order but each
+    # block is routed into its tab; row counters resume per tab.
+    _section_rows = {name: 0 for name in SETTINGS_SECTIONS}
+    _current_section = ["General"]
+
+    def section(name):
+        nonlocal inner, row
+        _section_rows[_current_section[0]] = row
+        _current_section[0] = name
+        inner = sections[name]
+        row = _section_rows[name]
+
+    section("General")
+    heading("Visibility")
     poe_only = tk.BooleanVar(value=bool(cfg.get("only_show_in_poe", True)))
 
     def toggle_poe_only():
@@ -3028,6 +4993,220 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     tk.Checkbutton(
         inner, text="Only show overlay while Path of Exile 2 is focused",
         variable=poe_only, command=toggle_poe_only).grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    tk.Label(inner, text="F10 = show/hide overlay. Overlay always "
+                         "starts visible; F10 is session-only and "
+                         "persists until you press F10 again (focus "
+                         "changes never clear it). Cycle: auto -> "
+                         "force hide/show -> auto. Settings open "
+                         "always shows. F8 click-through, F9 Settings.",
+             wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    section("Auto-hide")
+    heading("Hide when a game window is open")
+    hide_ui = tk.BooleanVar(value=bool(cfg.get("hide_when_ui_open", True)))
+
+    def toggle_hide_ui():
+        cfg["hide_when_ui_open"] = bool(hide_ui.get())
+        print(f"[info] setting hide_when_ui_open={cfg['hide_when_ui_open']}")
+        changed()
+
+    tk.Checkbutton(
+        inner, text="Hide overlay when a game UI window is open "
+                    "(inventory/stash/tree/map/character/Last Bastion/Hire Units)",
+        variable=hide_ui, command=toggle_hide_ui).grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    tk.Label(inner, text="Calibrate each window below with it open "
+                         "(tight box on its fixed header).",
+             wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    slider("UI template threshold", "ui_template_threshold",
+           0.50, 0.99, 0.01)
+    # 1.1.5 speed sliders (apply live, no restart).
+    section("Shades")
+    heading("Detection speed")
+    slider("Capture FPS (Shade/Eclipse speed)", "capture_fps",
+           5, 30, 1, fmt="{:.0f}")
+    section("Auto-hide")
+    slider("UI check interval s (lower = faster hide)",
+           "ui_check_interval_seconds", 0.03, 0.50, 0.01)
+    # Live auto-hide readout (tuning): last ui_score / template
+    # scores / visibility reason from the running overlay.
+    ui_status_label = tk.Label(inner, text="UI auto-hide: (waiting)",
+                               wraplength=660, justify="left")
+    ui_status_label.grid(row=row, column=0, columnspan=3,
+                         sticky="w", padx=10)
+    row += 1
+
+    def _poll_ui_status():
+        try:
+            if not win.winfo_exists():
+                return
+            if get_ui_status is not None:
+                ui_status_label.config(text=get_ui_status())
+            win.after(500, _poll_ui_status)
+        except Exception:
+            pass
+
+    win.after(200, _poll_ui_status)
+    _status = ui_template_status(cfg)
+    tk.Label(inner, text="UI templates: " + "; ".join(
+        f"{n}={_status[n]['label']}" for n in UI_TEMPLATE_NAMES),
+        wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    # READY sound (pulse/flash removed in 1.1.10)
+    section("Eclipse")
+    heading("Eclipse READY alert")
+    sound_on = tk.BooleanVar(value=bool(cfg.get("ready_sound_enabled", True)))
+
+    def toggle_sound():
+        cfg["ready_sound_enabled"] = bool(sound_on.get())
+        print(f"[info] setting ready_sound_enabled={cfg['ready_sound_enabled']}")
+        changed()
+
+    tk.Checkbutton(inner, text="Play sound when Eclipse becomes READY",
+                   variable=sound_on, command=toggle_sound).grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    slider("READY sound volume", "ready_sound_volume", 0.0, 1.0, 0.05)
+    tk.Label(inner, text="READY sound").grid(row=row, column=0,
+                                             sticky="w", padx=10)
+    # Dropdown (1.1.4, 8 sounds 1.1.6): label shown, config
+    # value (e.g. shadow_whisper) saved live via reverse map.
+    _sound_labels = READY_SOUND_LABELS
+    _label_to_key = {v: k for k, v in _sound_labels.items()}
+    sound_var = tk.StringVar(
+        value=_sound_labels[ready_sound_name(cfg)])
+
+    def choose_sound(_selected=None):
+        cfg["ready_sound"] = _label_to_key.get(
+            sound_var.get(), "chime")
+        print(f"[info] setting ready_sound={cfg['ready_sound']}")
+        prewarm_ready_sound(cfg)
+        persist()
+
+    sound_menu = tk.OptionMenu(
+        inner, sound_var, *_sound_labels.values(),
+        command=choose_sound)
+    sound_menu.grid(row=row, column=1, sticky="w")
+    tk.Button(inner, text="Test sound",
+              command=lambda: play_ready_sound(cfg)).grid(
+        row=row, column=2, sticky="w", padx=(0, 10))
+    row += 1
+    # READY flash (1.1.15): bright outer border around existing border.
+    flash_on = tk.BooleanVar(
+        value=bool(cfg.get("ready_flash_enabled", True)))
+
+    def toggle_flash():
+        cfg["ready_flash_enabled"] = bool(flash_on.get())
+        print(f"[info] setting ready_flash_enabled="
+              f"{cfg['ready_flash_enabled']}")
+        changed()
+
+    tk.Checkbutton(
+        inner, text="Flash bright border around overlay when "
+                    "Eclipse becomes READY",
+        variable=flash_on, command=toggle_flash).grid(
+        row=row, column=0, columnspan=2, sticky="w", padx=10)
+
+    def test_flash():
+        trigger = getattr(root, "_trigger_ready_flash", None)
+        if trigger is not None:
+            # Test even if toggle off: temporarily enable.
+            was = cfg.get("ready_flash_enabled", True)
+            cfg["ready_flash_enabled"] = True
+            try:
+                trigger()
+            finally:
+                cfg["ready_flash_enabled"] = was
+        else:
+            root._ready_flash_started = time.monotonic()
+            apply_style()
+
+    tk.Button(inner, text="Test flash", command=test_flash).grid(
+        row=row, column=2, sticky="w", padx=(0, 10))
+    row += 1
+    slider("READY flash duration s", "ready_flash_seconds",
+           0.3, 3.0, 0.1)
+    slider("READY flash thickness px", "ready_flash_thickness",
+           2, 16, 1, fmt="{:.0f}")
+    colour_row("READY flash colour",
+               lambda: cfg.get("ready_flash_colour", "#FFF3A0"),
+               lambda c: cfg.__setitem__("ready_flash_colour", c))
+    # Updates + autostart
+    section("General")
+    heading("Updates & startup")
+    tk.Label(inner, text=f"Version {APP_VERSION}").grid(
+        row=row, column=0, sticky="w", padx=10)
+    update_status = tk.Label(inner, text="", wraplength=380,
+                             justify="left")
+    update_status.grid(row=row, column=1, sticky="w")
+    update_url = {"url": RELEASES_URL}
+
+    def _check_update():
+        print("[info] update check started (Settings button)")
+        update_status.config(text="Checking...")
+        def _work():
+            result = check_for_update()
+            print(f"[info] update check result: {result['status']} "
+                  f"{result['message']}")
+            def _show():
+                update_status.config(text=result["message"])
+                update_url["url"] = result["url"]
+                if result["status"] == "update":
+                    prompt_and_maybe_update(
+                        result, parent=win,
+                        quit_fn=lambda: win.winfo_toplevel().destroy(),
+                        status_fn=lambda t: update_status.config(text=t))
+            try:
+                win.after(0, _show)
+            except Exception:
+                pass
+        threading.Thread(target=_work, daemon=True).start()
+
+    tk.Button(inner, text="Check for updates",
+              command=_check_update).grid(row=row, column=2, sticky="w",
+                                          padx=(0, 10))
+    row += 1
+    tk.Button(inner, text="Open GitHub Releases",
+              command=lambda: __import__("webbrowser").open(
+                  update_url["url"])).grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    startup_check = tk.BooleanVar(
+        value=bool(cfg.get("check_updates_on_startup", False)))
+
+    def toggle_startup_check():
+        cfg["check_updates_on_startup"] = bool(startup_check.get())
+        print(f"[info] setting check_updates_on_startup={cfg['check_updates_on_startup']}")
+        persist()
+
+    tk.Checkbutton(inner, text="Check for updates on startup "
+                               "(asks Update now / Later; never auto-installs)",
+                   variable=startup_check,
+                   command=toggle_startup_check).grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    autostart_var = tk.BooleanVar(
+        value=get_start_with_windows() if sys.platform == "win32"
+        else bool(cfg.get("start_with_windows", False)))
+
+    def toggle_autostart():
+        cfg["start_with_windows"] = bool(autostart_var.get())
+        print(f"[info] setting start_with_windows="
+              f"{cfg['start_with_windows']}")
+        if sys.platform == "win32":
+            ok = set_start_with_windows(cfg["start_with_windows"])
+            print(f"[info] start-with-Windows registry update ok={ok}")
+        persist()
+
+    tk.Checkbutton(inner, text="Start with Windows",
+                   variable=autostart_var, command=toggle_autostart).grid(
         row=row, column=0, columnspan=3, sticky="w", padx=10)
     row += 1
     tray_var = tk.BooleanVar(value=bool(cfg.get("show_tray_icon", True)))
@@ -3064,6 +5243,7 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
                        command=choose_theme).pack(side="left")
     row += 1
 
+    section("Display")
     heading("Overlay size & opacity")
     slider("Scale (font size)", "overlay_scale", 0.5, 2.5, 0.05)
     slider("Width px (0 = auto)", "overlay_width", 0, 700, 10,
@@ -3076,9 +5256,8 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     colour_row("Background",
                lambda: cfg.get("overlay_bg_colour", "#101018"),
                lambda c: cfg.__setitem__("overlay_bg_colour", c))
-    colour_row("Shade text (default)",
-               lambda: cfg.get("shade_colour", "#e8e8ff"),
-               lambda c: cfg.__setitem__("shade_colour", c))
+    section("Eclipse")
+    heading("Eclipse colours & indication")
     colour_row("Eclipse ACTIVE",
                lambda: cfg.get("eclipse_active_colour", "#D580FF"),
                lambda c: cfg.__setitem__("eclipse_active_colour", c))
@@ -3134,7 +5313,7 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     tk.Checkbutton(
         inner,
         text="Keep READY background colour while Eclipse is ready "
-             "(off = brief flash only)",
+             "(off = normal background)",
         variable=keep_ready_bg,
         command=toggle_keep_ready_bg).grid(
         row=row, column=0, columnspan=3, sticky="w", padx=10)
@@ -3165,6 +5344,7 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
                lambda c: (cfg.__setitem__("eclipse_charging_colour", c),
                           cfg.__setitem__("eclipse_cooldown_colour", c)))
 
+    section("Shades")
     heading("Shade colour by count")
     enabled = tk.BooleanVar(value=bool(cfg.get("shade_colours_enabled", True)))
 
@@ -3178,17 +5358,84 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     row += 1
     if not isinstance(cfg.get("shade_colours"), dict):
         cfg["shade_colours"] = dict(DEFAULT_CONFIG["shade_colours"])
+    if not isinstance(cfg.get("shade_opacities"), dict):
+        cfg["shade_opacities"] = dict(DEFAULT_CONFIG["shade_opacities"])
+    tk.Label(inner, text="Opacity slider beside each colour: "
+                         "1.00 = full colour, 0.00 = fades into "
+                         "the panel. Dragging previews that count "
+                         "on the overlay.",
+             wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
     for count in range(0, int(cfg.get("max_shades", 7)) + 1):
-        colour_row(
-            f"Shades = {count}",
-            lambda n=count: shade_colour_for_count(
-                dict(cfg, shade_colours_enabled=True), n),
-            lambda c, n=count: cfg["shade_colours"].__setitem__(str(n), c))
+        # Colour picker + per-count opacity slider on one row.
+        tk.Label(inner, text=f"Shades = {count}").grid(
+            row=row, column=0, sticky="w", padx=10)
 
+        def _raw_colour(n=count):
+            colour = (cfg.get("shade_colours") or {}).get(str(n))
+            return colour if is_hex_colour(colour) else \
+                DEFAULT_CONFIG["shade_colours"].get(str(n), "#e8e8ff")
+
+        def _blended(n=count):
+            return shade_colour_for_count(
+                dict(cfg, shade_colours_enabled=True), n)
+
+        button = tk.Button(inner, text=_raw_colour(), bg=_blended(),
+                           width=16, relief="groove")
+        button._keep_bg = True   # theme must not repaint the swatch
+        button.grid(row=row, column=1, sticky="w", pady=4)
+
+        def pick(n=count, btn=button, raw=_raw_colour,
+                 blended=_blended):
+            _rgb, hex_colour = colorchooser.askcolor(
+                color=raw(), parent=win, title=f"Shades = {n}")
+            if hex_colour:
+                cfg["shade_colours"][str(n)] = hex_colour
+                btn.config(text=hex_colour, bg=blended())
+                root._shade_preview_count = n
+                changed()
+                root._shade_preview_count = None
+                apply_style()
+
+        button.config(command=pick)
+        opacity_frame = tk.Frame(inner)
+        opacity_frame.grid(row=row, column=2, sticky="w",
+                           padx=(0, 10))
+        opacity_var = tk.DoubleVar(
+            value=shade_opacity_for_count(cfg, count))
+        opacity_label = tk.Label(
+            opacity_frame, text=f"{opacity_var.get():.2f}", width=5)
+
+        def on_opacity(_value, n=count, var=opacity_var,
+                       lbl=opacity_label, btn=button,
+                       blended=_blended):
+            cfg["shade_opacities"][str(n)] = round(
+                clamp01(var.get()), 3)
+            lbl.config(text=f"{var.get():.2f}")
+            btn.config(bg=blended())
+            root._shade_preview_count = n
+            changed(save=False)   # live preview, save on release
+
+        def end_opacity(_event, n=count):
+            root._shade_preview_count = None
+            persist()
+            apply_style()         # back to the real current count
+
+        opacity_scale = tk.Scale(
+            opacity_frame, from_=0.0, to=1.0, resolution=0.01,
+            orient="horizontal", length=170, variable=opacity_var,
+            showvalue=False, command=on_opacity)
+        opacity_scale.pack(side="left")
+        opacity_scale.bind("<ButtonRelease-1>", end_opacity)
+        opacity_label.pack(side="left")
+        row += 1
+
+    section("Calibration")
     heading("Calibration (drag a box on a frozen screenshot)")
     tk.Label(inner, text="Get PoE 2 into the right state first, then click. "
                        "The overlay hides while you drag.",
-             wraplength=470, justify="left").grid(
+             wraplength=660, justify="left").grid(
         row=row, column=0, columnspan=3, sticky="w", padx=10)
     row += 1
     buttons = [
@@ -3203,24 +5450,188 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
                   ).grid(row=row, column=0, columnspan=3, sticky="ew",
                          padx=10, pady=1)
         row += 1
-    tk.Label(inner, text="Digit template for Shade count:").grid(
-        row=row, column=0, sticky="w", padx=10)
-    digit_var = tk.StringVar(value="7")
-    tk.Spinbox(inner, from_=0, to=9, width=4, textvariable=digit_var).grid(
-        row=row, column=1, sticky="w")
-    tk.Button(inner, text="Calibrate digit",
-              command=lambda: launch_calibration("digit", digit_var.get())
-              ).grid(row=row, column=2, sticky="w", padx=(0, 10))
+    # The 7 auto-hide window templates live on the Auto-hide tab,
+    # each with its calibrated status next to the button.
+    section("Auto-hide")
+    heading("Window calibration")
+    tk.Label(inner, text="Open the window in game first, then click "
+                         "and drag a tight box on its FIXED header.",
+             wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    _ui_labels = {"inventory": "Inventory", "stash": "Stash",
+                  "tree": "Passive tree", "map": "Map / atlas",
+                  "character": "Character",
+                  "last_bastion": "Last Bastion",
+                  "hire_units": "Hire Units"}
+    _ui_status_now = ui_template_status(cfg)
+    for _name in UI_TEMPLATE_NAMES:
+        _target = "ui-" + _name.replace("_", "-")
+        tk.Button(inner, text=f"Calibrate {_ui_labels[_name]} header",
+                  anchor="w",
+                  command=lambda t=_target: launch_calibration(t, None)
+                  ).grid(row=row, column=0, columnspan=2, sticky="ew",
+                         padx=10, pady=1)
+        tk.Label(inner, text=_ui_status_now[_name]["label"]).grid(
+            row=row, column=2, sticky="w", padx=(0, 10))
+        row += 1
+    section("Calibration")
+    def _restore_defaults():
+        from tkinter import messagebox
+        if not messagebox.askyesno(
+                "Restore my default settings",
+                "Restore Stephane's saved settings/calibration from "
+                "defaults/?\nCurrent config is backed up to "
+                "config.pre-restore-backup.json. UI-template "
+                "calibration is preserved.", parent=win):
+            return
+        try:
+            if on_restore_defaults is not None:
+                on_restore_defaults()
+            else:
+                cfg.clear()
+                cfg.update(restore_default_settings())
+                apply_style()
+        except Exception as exc:
+            messagebox.showerror("Restore failed", str(exc), parent=win)
+            return
+        # Rebuild Settings so every control shows restored values.
+        on_close()
+        open_settings_window(root, cfg, apply_style, launch_calibration,
+                             before_save=before_save,
+                             get_ui_status=get_ui_status,
+                             on_restore_defaults=on_restore_defaults)
+
+    section("General")
+    heading("Defaults")
+    tk.Button(inner, text="Restore my default settings",
+              anchor="w", command=_restore_defaults).grid(
+        row=row, column=0, columnspan=3, sticky="ew", padx=10, pady=4)
+    row += 1
+    section("Calibration")
+    heading("Shade digit templates (1-7)")
+    _dstatus = digit_template_status(
+        BASE_DIR / cfg.get("digits_dir", "digits"),
+        cfg.get("max_shades", 7))
+    tk.Label(inner, text=_dstatus["label"]
+             + ("  -  7 missing: 7 Shades may show as 2!"
+                if "7" in _dstatus["missing"] else ""),
+             wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    tk.Label(inner, text="Missing digits auto-learn: just play - "
+                         "3 consistent OCR reads of e.g. 7 Shades save "
+                         "digits/7.png automatically, no pausing to "
+                         "calibrate. Manual option: get that many "
+                         "Shades up, click its button, drag a tight "
+                         "box on the number under the Shade icon. "
+                         "(No digit 0: 0 Shades = icon absent, "
+                         "no zero is displayed.)",
+             wraplength=660, justify="left").grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    _digit_btns = tk.Frame(inner)
+    _digit_btns.grid(row=row, column=0, columnspan=3, sticky="w",
+                     padx=10, pady=2)
+    for _d in expected_digit_templates(cfg.get("max_shades", 7)):
+        _ok = _d in _dstatus["present"]
+        tk.Button(
+            _digit_btns,
+            text=f"{chr(10003) if _ok else chr(10007)} "
+                 f"Calibrate digit {_d}",
+            command=lambda d=_d: launch_calibration("digit", d),
+        ).pack(side="left", padx=2, pady=2)
     row += 1
 
-    tk.Button(inner, text="Close", command=win.destroy).grid(
-        row=row, column=0, columnspan=3, pady=12)
-
     def on_close():
-        root._settings_win = None
+        # Clear the reference FIRST so F9/tray can always reopen,
+        # and drop the global MouseWheel binding (it outlived the
+        # window and errored on scroll after Close).
+        if getattr(root, "_settings_win", None) is win:
+            root._settings_win = None
+        try:
+            win.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
+        print("[info] Settings window closed")
         win.destroy()
 
+    tk.Button(tab_bar, text="Close", padx=12, pady=6,
+              command=on_close).pack(side="right", padx=2)
+    show_section("Display")
+
     win.protocol("WM_DELETE_WINDOW", on_close)
+
+    # Text scales with window size: debounced Configure handler
+    # rescales named fonts, headings, tabs, slider lengths, wrap
+    # widths and column minimums; body stays scrollable.
+    _wrap_labels = []
+    _scales = []
+
+    def _collect(widget):
+        try:
+            if widget.winfo_class() == "Label" and \
+                    int(widget.cget("wraplength") or 0) > 0:
+                _wrap_labels.append(
+                    (widget, int(widget.cget("wraplength"))))
+            elif widget.winfo_class() == "Scale":
+                _scales.append((widget, int(widget.cget("length"))))
+        except Exception:
+            pass
+        for _child in widget.winfo_children():
+            _collect(_child)
+
+    _collect(holder)
+
+    def _apply_font_scale():
+        font_state["after"] = None
+        try:
+            if not win.winfo_exists():
+                return
+            sizes = settings_font_sizes(win.winfo_width(),
+                                        win.winfo_height())
+            if abs(sizes["scale"] - font_state["scale"]) < 0.02:
+                return
+            font_state.update(sizes)
+            import tkinter.font as _tkfont
+            for _fname in ("TkDefaultFont", "TkTextFont",
+                           "TkMenuFont"):
+                _tkfont.nametofont(_fname).configure(
+                    size=sizes["base"])
+            _tkfont.nametofont("TkHeadingFont").configure(
+                size=sizes["base"] + 1)
+            for _lbl in heading_labels:
+                _lbl.config(font=("Segoe UI", sizes["heading"],
+                                  "bold"))
+            for _n, _b in tab_buttons.items():
+                _b.config(font=("Segoe UI", sizes["tab"],
+                                "bold" if _n == active_tab["name"]
+                                else "normal"))
+            for _lbl, _base in _wrap_labels:
+                _lbl.config(wraplength=int(_base * sizes["scale"]))
+            for _sc, _base in _scales:
+                _sc.config(length=int(_base * sizes["scale"]))
+            for _f in sections.values():
+                _f.grid_columnconfigure(
+                    0, minsize=int(350 * sizes["scale"]))
+                _f.grid_columnconfigure(
+                    1, minsize=int(300 * sizes["scale"]))
+            win.update_idletasks()
+            canvas.configure(scrollregion=canvas.bbox("all"))
+        except Exception:
+            pass
+
+    def _on_resize(event):
+        if event.widget is not win:
+            return
+        if font_state["after"] is not None:
+            try:
+                win.after_cancel(font_state["after"])
+            except Exception:
+                pass
+        font_state["after"] = win.after(120, _apply_font_scale)
+
+    win.bind("<Configure>", _on_resize)
     # Apply System/Light/Dark to every widget just built (live-switch
     # via the theme radios above re-runs this).
     apply_settings_theme(win, resolve_settings_theme(cfg))
@@ -3235,12 +5646,37 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
 
     templates = {}
 
+    ui_template_mtimes = {}
+
     def reload_templates():
         templates["shade"] = load_template(cfg["shade_template"])
         templates["ready"] = load_template(cfg["eclipse_ready_template"])
         templates["cooldown"] = load_template(
             cfg["eclipse_cooldown_template"])
         templates["active"] = load_template(cfg["eclipse_active_template"])
+        templates.update(load_ui_templates(cfg))
+        for _n in UI_TEMPLATE_NAMES:
+            _f = BASE_DIR / cfg.get(f"ui_{_n}_template", f"ui_{_n}.png")
+            ui_template_mtimes[_n] = (_f.stat().st_mtime
+                                      if _f.exists() else None)
+
+    def reload_ui_templates_if_changed():
+        # Calibration subprocess may save a template while we run;
+        # pick it up without relaunch (mtime check per UI tick).
+        changed = False
+        for _n in UI_TEMPLATE_NAMES:
+            _f = BASE_DIR / cfg.get(f"ui_{_n}_template", f"ui_{_n}.png")
+            _mtime = _f.stat().st_mtime if _f.exists() else None
+            if _mtime != ui_template_mtimes.get(_n):
+                changed = True
+        if changed:
+            print("[info] UI template file(s) changed on disk - "
+                  "reloading config + templates")
+            _debug = cfg.get("debug")
+            cfg.update(load_config())
+            if _debug:
+                cfg["debug"] = True
+            reload_templates()
 
     reload_templates()
     if templates["shade"] is None:
@@ -3261,7 +5697,8 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
               "python overlay.py --calibrate eclipse-active")
     if colour_enabled:
         print("[info] Eclipse READY/charging detection on (yellow Glory "
-              "bar around skill icon).")
+              f"bar around skill icon, region={icon_region}, "
+              f"ready at glory>={min(float(cfg.get('eclipse_ready_glory_pct', 100.0)), 99.5)}%).")
     else:
         print("[info] Eclipse icon not calibrated - Glory-bar detection "
               "off. Calibrate (tight box incl. yellow border): "
@@ -3282,22 +5719,39 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
               "set tesseract_cmd in config.json.")
     smoother = ShadeSmoother(bool(cfg.get("shade_smoothing", True)),
                              int(cfg.get("shade_confirm_reads", 2)))
-    present_digits = digit_templates_present(BASE_DIR / cfg["digits_dir"])
+    _digit_status = digit_template_status(
+        BASE_DIR / cfg["digits_dir"], cfg.get("max_shades", 7))
+    present_digits = _digit_status["present"]
     if present_digits:
         print(f"[info] Digit templates calibrated for: "
               f"{''.join(present_digits)} (preferred over OCR)")
+    if _digit_status["missing_needed"]:
+        _miss = ",".join(_digit_status["missing_needed"])
+        print(f"[warn] Digit template(s) MISSING: {_miss} - "
+              f"{'7 Shades may show as 2. ' if '7' in _digit_status['missing_needed'] else ''}"
+              f"Just play: 3 consistent OCR reads auto-learn the "
+              f"missing digit (no need to pause at 7 Shades). "
+              f"Manual option: Settings (F9) > Calibration > "
+              f"'Calibrate digit "
+              f"{_digit_status['missing_needed'][0]}'.")
     timer = CooldownTimer(duration=float(cfg["cooldown_seconds"]))
     # Restore the last position BEFORE the window is ever shown, and
     # track it explicitly from here on (see OverlayPositionSaver).
     restored_position = overlay_position_from_config(cfg)
     record_overlay_position(cfg, *restored_position)
     state = {"click_through": bool(cfg.get("click_through", False)),
-             "flash_until": 0.0, "was_ready": False,
+             "was_ready": False, "dragging": False, "drag_until": 0.0,
              "eclipse_display": None,
              "hidden_poe_only": False,
-             # Tray Show/Hide override: None = PoE-only auto,
-             # True = force show, False = force hide.
-             "manual_visibility": None, "overlay_visible": True,
+             **initial_visibility_state(cfg),
+             "ui_tracker": UiHideTracker(),
+             "ui_score": None, "ui_template_score": None,
+             "ui_template_scores": {}, "last_ui_log": 0.0,
+             "last_tick_ms": 0.0, "shade_ms": 0.0, "ui_check_ms": 0.0,
+             "last_ui_check": 0.0,
+             "ready_tracker": ReadyTransitionTracker(),
+             "calibration": CalibrationSession(),
+             "prev_eclipse_display": None,
              "tray_icon": None, "hotkey_listener": None,
              "keyboard_handles": [], "quitting": False,
              "position_saver": None,
@@ -3342,6 +5796,8 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
     canvas.pack(fill="both", expand=True)
     items = {
         "panel": canvas.create_rectangle(0, 0, 10, 10, outline=""),
+        "flash": canvas.create_rectangle(0, 0, 10, 10, fill="",
+                                         outline="", state="hidden"),
         "frame": canvas.create_rectangle(0, 0, 10, 10, fill="",
                                          outline="", state="hidden"),
         "shade": canvas.create_text(14, 10, anchor="center",
@@ -3362,36 +5818,80 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
 
     def apply_style():
         apply_overlay_style(root, canvas, items, cfg,
-                            flash=time.monotonic() < state.get(
-                                "flash_until", 0.0),
                             eclipse_display=state.get("eclipse_display"),
                             bg_window=bg_window,
                             position=position_saver.position)
 
+    def trigger_ready_flash():
+        """Start the outer READY flash + 30ms animation loop."""
+        if not cfg.get("ready_flash_enabled", True):
+            return False
+        root._ready_flash_started = time.monotonic()
+        if not state.get("window_shown"):
+            show_overlay()
+        apply_style()
+        # Paint the first flash frame NOW (1.1.16): without this
+        # the frame sat unpainted until the capture tick returned
+        # and the event loop idled - in game that read as READY
+        # arriving seconds late with no flash.
+        root.update_idletasks()
+        root.lift()
+        _after = getattr(root, "_ready_flash_after", None)
+        if _after is not None:
+            try:
+                root.after_cancel(_after)
+            except Exception:
+                pass
+
+        def _animate():
+            root._ready_flash_after = None
+            apply_style()
+            if ready_flash_intensity(
+                    time.monotonic() - root._ready_flash_started,
+                    ready_flash_seconds(cfg)) > 0:
+                root._ready_flash_after = root.after(16, _animate)
+            else:
+                root._ready_flash_started = None
+                apply_style()
+
+        root._ready_flash_after = root.after(16, _animate)
+        print("[info] READY flash: outer border flash started")
+        return True
+
+    root._trigger_ready_flash = trigger_ready_flash
+
     def hide_overlay():
+        state["window_shown"] = False
+        state["hidden_poe_only"] = True
         root.withdraw()
         bg_window.withdraw()
         bg_window._sync_state = "hidden"
 
     def show_overlay():
+        state["window_shown"] = True
+        state["hidden_poe_only"] = False
         root.deiconify()
         # Force the next apply_style to re-sync/show the panel
         # window underneath (it stays hidden at bg opacity 0).
         bg_window._sync_state = None
         apply_style()
 
-    # First style pass at the restored position, then show (unless
-    # PoE-only visibility says stay hidden until the game is focused).
+    # First style pass, then ALWAYS show at startup (1.1.3: F10
+    # state never persists; PoE-only/UI auto-hide resume once
+    # PoE 2 is first focused).
     apply_style()
     root.update_idletasks()
     print(f"[info] restored overlay position "
           f"{restored_position[0]},{restored_position[1]}")
-    if overlay_should_show(cfg, get_foreground_window_title()):
-        show_overlay()
-    else:
-        state["hidden_poe_only"] = True
-        state["overlay_visible"] = False
-        hide_overlay()
+    print(f"[info] startup config: icon_region="
+          f"{cfg.get('eclipse_icon_region')} alpha="
+          f"{cfg.get('overlay_alpha')} bg_opacity="
+          f"{cfg.get('overlay_bg_opacity')} buff_region="
+          f"{cfg.get('buff_region')}")
+    show_overlay()
+    prewarm_ready_sound(cfg)
+    print("[info] overlay starts VISIBLE (F10 reset; PoE-only/UI "
+          "auto-hide resume after PoE 2 is first focused)")
     state["position_tracking_ready"] = True
 
     # Drag to move (disabled while click-through is on, by definition).
@@ -3402,22 +5902,56 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
         # glyph) or the background window (panel area, through the
         # keyed text window) - offsets must work for both. Anchor to
         # the tracked position, not winfo_x()/winfo_y() (they lag).
+        # 1.1.10: clicking takes foreground focus from PoE 2, so
+        # mark dragging BEFORE the next tick can hide the overlay
+        # for "poe-not-focused" mid-drag.
         drag["dx"] = event.x_root - position_saver.position[0]
         drag["dy"] = event.y_root - position_saver.position[1]
+        state["dragging"] = True
+        state["drag_until"] = time.monotonic() + 2.0
+        if not state.get("window_shown"):
+            show_overlay()
+        apply_style()
+        root.lift(); bg_window.lift(); root.lift()
 
     def on_drag(event):
+        if "dx" not in drag:
+            on_press(event)
+        state["dragging"] = True
+        state["drag_until"] = time.monotonic() + 2.0
         x = event.x_root - drag["dx"]
         y = event.y_root - drag["dy"]
         # Track + debounce-save the live position, so quitting (or
         # crashing) mid/just-after a drag still keeps the new spot.
         position_saver.note(x, y)
+        if not state.get("window_shown"):
+            show_overlay()
         root.geometry(format_overlay_geometry(x, y))
+        _layout = getattr(root, "_overlay_layout", None) or {}
         bg_window.geometry(format_overlay_geometry(
-            x, y, bg_window.winfo_width(), bg_window.winfo_height()))
+            x + int(_layout.get("panel_x0", 0)),
+            y + int(_layout.get("panel_y0", 0)),
+            max(1, int(_layout.get("panel_x1", bg_window.winfo_width()))
+                - int(_layout.get("panel_x0", 0))),
+            max(1, int(_layout.get("panel_y1", bg_window.winfo_height()))
+                - int(_layout.get("panel_y0", 0)))))
         bg_window._sync_state = None  # re-sync z-order on release
+        root.lift()
 
     def on_release(_event):
+        state["dragging"] = False
+        # Grace window: stay visible while focus returns to PoE 2.
+        state["drag_until"] = time.monotonic() + 2.0
+        drag.clear()
+        if not state.get("window_shown"):
+            show_overlay()
         apply_style()  # panel window back under text, exact size
+        root.update_idletasks()
+        root.lift(); bg_window.lift(); root.lift()
+        # Redraw again shortly after release (focus/z-order settle).
+        root.after(50, lambda: (show_overlay()
+                                if not state.get("window_shown")
+                                else apply_style()))
         # Save the tracked drag target immediately - NOT winfo_x/y,
         # which can still report the pre-drag spot at release time.
         position_saver.flush("drag release")
@@ -3438,23 +5972,44 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
         position_saver.note(event.x, event.y)
 
     def launch_calibration(target, digit=None):
-        """Hide overlay, run drag-box calibration in a subprocess (same
-        exe/source), then reload config + templates live."""
+        """Hide overlay+Settings, run drag-box calibration in a
+        subprocess (same exe/source), then reload config/templates
+        and RESTORE Settings.
+
+        1.1.1 fixes: (a) wait 400ms after withdraw/hide before the
+        subprocess screenshots, so Settings/overlay are not in the
+        frozen screenshot covering the game UI being calibrated;
+        (b) tick() is paused while calibrating so it cannot
+        re-show the overlay over the calibration screen;
+        (c) Settings is deiconified on finish AND cancel/failure
+        (previously left withdrawn = unreachable until relaunch).
+        """
         import subprocess
-        import threading
-        # Live position into cfg + disk first: the calibration
-        # subprocess loads/saves config.json, and the reload below
-        # must not revert a just-dragged position.
+        win = getattr(root, "_settings_win", None)
+        settings_was_open = False
+        if win is not None:
+            try:
+                settings_was_open = bool(win.winfo_exists())
+            except Exception:
+                settings_was_open = False
+        if not state["calibration"].start(target, settings_was_open):
+            print("[warn] calibration already running; ignoring click")
+            return
+        print(f"[info] calibration start: target={target} "
+              f"digit={digit} settings_was_open={settings_was_open}")
         position_saver.sync_to_config()
         preserved_position = position_saver.position
         try:
             save_config(cfg)
-        except Exception:
-            pass
-        win = getattr(root, "_settings_win", None)
-        if win is not None:
-            win.withdraw()
+        except Exception as exc:
+            print(f"[warn] calibration: pre-save failed: {exc}")
+        if win is not None and settings_was_open:
+            try:
+                win.withdraw()
+            except Exception:
+                pass
         hide_overlay()
+        root.update_idletasks()
         if getattr(sys, "frozen", False):
             cmd = [sys.executable, "--calibrate", target]
         else:
@@ -3462,43 +6017,92 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                    "--calibrate", target]
         if digit is not None:
             cmd.append(str(digit))
-        print(f"[info] calibration: {' '.join(cmd)}")
 
-        def _wait():
-            try:
-                subprocess.run(cmd, cwd=str(BASE_DIR))
-            except Exception as exc:
-                print(f"[warn] calibration launch failed: {exc}")
+        def _spawn():
+            print(f"[info] calibration subprocess: {' '.join(cmd)}")
 
-            def _restore():
-                debug = cfg.get("debug")
-                cfg.update(load_config())
-                if debug:
-                    cfg["debug"] = True
-                # Position is ours, not the subprocess's: keep the
-                # spot the overlay was in when calibration started.
-                position_saver.position = preserved_position
-                position_saver.sync_to_config()
-                reload_templates()
-                state["hidden_poe_only"] = False
-                state["eclipse_display"] = None  # next tick re-detects
-                show_overlay()
-                print("[info] calibration done, config/templates reloaded")
-            root.after(0, _restore)
+            def _wait():
+                rc = None
+                try:
+                    rc = subprocess.run(cmd, cwd=str(BASE_DIR)).returncode
+                except Exception as exc:
+                    print(f"[warn] calibration launch failed: {exc}")
 
-        threading.Thread(target=_wait, daemon=True).start()
+                def _restore():
+                    outcome = state["calibration"].finish()
+                    debug = cfg.get("debug")
+                    cfg.update(load_config())
+                    if debug:
+                        cfg["debug"] = True
+                    position_saver.position = preserved_position
+                    position_saver.sync_to_config()
+                    reload_templates()
+                    state["manual_visibility"] = None
+                    state["ui_hidden"] = state["ui_tracker"].update(None)
+                    state["eclipse_display"] = None
+                    state["prev_eclipse_display"] = None
+                    show_overlay()
+                    if outcome["restore_settings"]:
+                        # ALWAYS bring Settings back, saved or
+                        # cancelled - this was the stuck-Settings bug.
+                        open_settings_window(
+                            root, cfg, apply_style, launch_calibration,
+                            before_save=position_saver.sync_to_config,
+                            get_ui_status=ui_status_text,
+                            on_restore_defaults=restore_defaults)
+                    print(f"[info] calibration finish: target={target} "
+                          f"exit={rc} settings_restored="
+                          f"{outcome['restore_settings']}, "
+                          "config/templates reloaded")
+                root.after(0, _restore)
+
+            threading.Thread(target=_wait, daemon=True).start()
+
+        # Let withdraw/hide actually leave the screen first.
+        root.after(400, _spawn)
+
+    def ui_status_text() -> str:
+        scores = state.get("ui_template_scores") or {}
+        fmt = lambda v: "None" if v is None else f"{v:.3f}"
+        return ("UI auto-hide: templates=" + ", ".join(
+                    f"{n}:{fmt(scores.get(n))}"
+                    for n in UI_TEMPLATE_NAMES)
+                + f" (threshold "
+                  f"{safe_float(cfg.get('ui_template_threshold', 0.85), 0.85):.2f}) "
+                  f"hidden={state.get('ui_hidden')} "
+                  f"visible={state.get('overlay_visible')} "
+                  f"reason={state.get('visibility_reason')}")
+
+    def restore_defaults():
+        debug = cfg.get("debug")
+        new_cfg = restore_default_settings()
+        cfg.clear(); cfg.update(new_cfg)
+        if debug:
+            cfg["debug"] = True
+        position_saver.position = overlay_position_from_config(cfg)
+        position_saver.sync_to_config()
+        reload_templates()
+        state.update(initial_visibility_state(cfg))
+        state["ui_hidden"] = state["ui_tracker"].update(None)
+        show_overlay()
+        apply_style()
+        print("[info] restore defaults applied: icon_region="
+              f"{cfg.get('eclipse_icon_region')} alpha="
+              f"{cfg.get('overlay_alpha')} bg_opacity="
+              f"{cfg.get('overlay_bg_opacity')}")
 
     def show_settings():
         # Tray/hotkey thread -> hop onto the Tk thread. Even when
         # PoE-only visibility (or tray Hide) has the overlay hidden,
         # Settings must still come up.
         def _open():
-            if state.get("hidden_poe_only"):
-                state["hidden_poe_only"] = False
+            if not state.get("window_shown"):
                 show_overlay()
             open_settings_window(
                 root, cfg, apply_style, launch_calibration,
-                before_save=position_saver.sync_to_config)
+                before_save=position_saver.sync_to_config,
+                get_ui_status=ui_status_text,
+                on_restore_defaults=restore_defaults)
         root.after(0, _open)
 
     def quit_app():
@@ -3536,14 +6140,20 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
         root.after(0, _toggle_clickthrough)
 
     def toggle_visibility():
-        # Tray Show/Hide: force the opposite of what is on screen
-        # now, overriding PoE-only auto visibility until toggled
-        # back. Works while click-through / alt-tabbed.
-        state["manual_visibility"] = not state.get(
-            "overlay_visible", True)
-        print(f"[info] Tray Show/Hide: overlay "
-              f"{'shown' if state['manual_visibility'] else 'hidden'} "
-              "(manual override; toggle again to reverse).")
+        # F10/tray state machine (next_manual_visibility).
+        # 1.1.4: manual state persists until F10 again; PoE
+        # focus changes must never clear force-show.
+        state["startup_visible"] = False
+        state["manual_visibility"] = next_manual_visibility(
+            state.get("manual_visibility"),
+            state.get("overlay_visible", True))
+        print(f"[info] Show/Hide (F10/tray): manual_visibility="
+              f"{state['manual_visibility']} "
+              f"(None=auto PoE-only/UI, True=force show, "
+              f"False=force hide)")
+
+    def request_toggle_visibility():
+        root.after(0, toggle_visibility)
 
     # Tray menu clicks land here via a queue polled on the Tk loop.
     tray_actions = queue.Queue()
@@ -3563,6 +6173,8 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
 
     menu = tk.Menu(root, tearoff=0)
     menu.add_command(label="Settings...", command=show_settings)
+    menu.add_command(label="Show/Hide overlay (F10)",
+                     command=toggle_visibility)
     menu.add_command(label="Toggle click-through",
                      command=_toggle_clickthrough)
     menu.add_separator()
@@ -3598,6 +6210,8 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
         (cfg["clickthrough_hotkey"], request_toggle_clickthrough,
          "toggle click-through"),
         (cfg.get("settings_hotkey", "f9"), show_settings, "Settings"),
+        (cfg.get("visibility_hotkey", "f10"),
+         request_toggle_visibility, "show/hide overlay"),
     ])
     state["hotkey_listener"] = listener
     state["keyboard_handles"] = kb_handles
@@ -3610,15 +6224,27 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
         root.after(200, lambda: (set_click_through(root, True),
                                  set_click_through(bg_window, True)))
 
-    interval_ms = max(50, int(1000 / float(cfg["capture_fps"])))
     sct = mss.mss()
 
+    def schedule_next(tick_started):
+        # Deadline scheduling (1.1.5): sleep only the remainder of
+        # the frame budget, so effective fps matches capture_fps
+        # instead of work-time + interval. Reads cfg live so the
+        # Settings FPS slider applies without restart.
+        elapsed_ms = (time.monotonic() - tick_started) * 1000.0
+        state["last_tick_ms"] = elapsed_ms
+        root.after(max(1, int(round(
+            tick_interval_ms(cfg) - elapsed_ms))), tick)
+
     def tick():
+        _tick_started = time.monotonic()
         try:
-            # PoE-only visibility: hide while another window is in
-            # front (alt-tab), re-show on return. Settings/calibration
-            # count as "show" so F9/right-click stay usable; while
-            # hidden we skip capture entirely and just keep polling.
+            if state["calibration"].active:
+                # Frozen calibration screenshot is up: do not capture,
+                # do not re-show overlay over it, do not fire cues.
+                schedule_next(_tick_started)
+                return
+            # Visibility (single source: visibility_decision).
             settings_win = getattr(root, "_settings_win", None)
             settings_open = False
             if settings_win is not None:
@@ -3626,19 +6252,129 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                     settings_open = bool(settings_win.winfo_viewable())
                 except Exception:
                     settings_open = False
-            should_show = resolve_overlay_visibility(
-                overlay_should_show(cfg, get_foreground_window_title()),
-                state.get("manual_visibility"),
-                settings_open=settings_open)
+            _fg_title = get_foreground_window_title()
+            _poe_title = foreground_title_is_poe(_fg_title)
+            _poe_fg = overlay_should_show(cfg, _fg_title)
+            if _poe_title and state.get("startup_visible"):
+                state["startup_visible"] = False
+                print("[info] PoE 2 focused - startup-visible ended, "
+                      "PoE-only/UI auto-hide now active")
+            # 1.1.4: manual F10 state is NEVER cleared by focus
+            # changes. In game PoE is always foreground, so the
+            # old focus-clear instantly undid every F10 show.
+            # UI-window auto-hide scoring (throttled). Scores are
+            # computed whenever PoE 2 is foreground (even manual/
+            # Settings, for the Settings readout + debug log), but
+            # ui_hidden is only APPLIED in auto mode. Off-game
+            # scores are meaningless (PowerShell scored 0.884) and
+            # are never evaluated: tracker resets instead of
+            # leaving stale ui_hidden=True.
+            _now_ui = time.monotonic()
+            _flash_active = (
+                getattr(root, "_ready_flash_started", None) is not None)
+            if (cfg.get("hide_when_ui_open", True) and _poe_title
+                    and not _flash_active
+                    and _now_ui - state.get("last_ui_check", 0.0)
+                    >= ui_check_interval(cfg)):
+                state["last_ui_check"] = _now_ui
+                _ui_started = time.monotonic()
+                try:
+                    reload_ui_templates_if_changed()
+                    if ui_needs_full_frame(cfg, templates):
+                        _mon = sct.monitors[1]
+                        _frame = grab_region(sct, {
+                            "x": _mon["left"], "y": _mon["top"],
+                            "w": _mon["width"], "h": _mon["height"]})
+                        # Panel score only when heuristic can use it.
+                        _score = (ui_panel_score(_frame[::4, ::4])
+                                  if ui_heuristic_enabled(cfg)
+                                  else None)
+                        _scores = ui_template_scores(
+                            _frame, templates, cfg,
+                            origin=(_mon["left"], _mon["top"]),
+                            early_exit=True)
+                    else:
+                        # Fast path (1.1.5): grab only each
+                        # template's small search ROI.
+                        _score = None
+                        _scores = ui_template_scores_roi(
+                            lambda r: grab_region(sct, r),
+                            templates, cfg)
+                    state["ui_score"] = _score
+                    state["ui_check_ms"] = (
+                        time.monotonic() - _ui_started) * 1000.0
+                    state["ui_template_scores"] = _scores
+                    _present = [v for v in _scores.values()
+                                if v is not None]
+                    _tmpl_best = max(_present) if _present else None
+                    state["ui_template_score"] = _tmpl_best
+                    _ui_open, _ui_trigger = ui_window_open(
+                        cfg, _score, _scores)
+                    if (state.get("manual_visibility") is None
+                            and not settings_open):
+                        state["ui_hidden"] = state["ui_tracker"].update(
+                            _ui_open, ui_confirm_reads(cfg),
+                            score=_score,
+                            hide_confirm_reads=ui_hide_confirm_reads(cfg))
+                    else:
+                        state["ui_hidden"] = \
+                            state["ui_tracker"].update(None)
+                    if cfg.get("debug") and _now_ui - state.get(
+                            "last_ui_log", 0.0) >= 2:
+                        state["last_ui_log"] = _now_ui
+                        print(f"[debug] ui check: ui_score={_score} "
+                              f"ui_check_ms={state.get('ui_check_ms', 0):.1f} "
+                              f"interval={ui_check_interval(cfg):.2f}s "
+                              f"heuristic_enabled="
+                              f"{ui_heuristic_enabled(cfg)} "
+                              f"threshold={ui_panel_threshold(cfg):.2f} "
+                              f"template_scores={_scores} "
+                              f"template_threshold="
+                              f"{ui_template_threshold(cfg):.2f} "
+                              f"ui_open={_ui_open} "
+                              f"trigger={_ui_trigger} "
+                              f"ui_hidden={state['ui_hidden']} "
+                              f"manual={state.get('manual_visibility')} "
+                              f"settings_open={settings_open} "
+                              f"fg_title={_fg_title!r}")
+                except Exception as _exc:
+                    print(f"[warn] UI-window check failed: {_exc}")
+            elif not cfg.get("hide_when_ui_open", True) or not _poe_title:
+                state["ui_hidden"] = state["ui_tracker"].update(None)
+            _overlay_focused = False
+            try:
+                _focused = root.focus_get()
+                _overlay_focused = _focused is not None and (
+                    _focused in (root, canvas, bg_window)
+                    or str(_focused).startswith(
+                        (str(root), str(bg_window))))
+            except Exception:
+                _overlay_focused = False
+            _drag_active = drag_visibility_active(
+                state.get("dragging"), state.get("drag_until"),
+                time.monotonic(), overlay_focused=_overlay_focused)
+            should_show, _reason = visibility_decision(
+                _poe_fg, state.get("manual_visibility"),
+                settings_open=settings_open,
+                ui_hidden=bool(state.get("ui_hidden")),
+                startup_visible=bool(state.get("startup_visible")),
+                dragging=_drag_active)
+            if (should_show != state.get("overlay_visible")
+                    or _reason != state.get("visibility_reason")):
+                print(f"[info] visibility: "
+                      f"{'shown' if should_show else 'hidden'} "
+                      f"reason={_reason} ui_score={state.get('ui_score')} "
+                      f"ui_hidden={state.get('ui_hidden')} "
+                      f"manual={state.get('manual_visibility')} "
+                      f"fg_title={_fg_title!r}")
             state["overlay_visible"] = should_show
+            state["visibility_reason"] = _reason
             if not should_show:
-                if not state.get("hidden_poe_only"):
-                    state["hidden_poe_only"] = True
+                if state.get("window_shown"):
                     hide_overlay()
-                root.after(interval_ms, tick)
+                schedule_next(_tick_started)
                 return
-            if state.get("hidden_poe_only"):
-                state["hidden_poe_only"] = False
+            if not state.get("window_shown"):
                 show_overlay()
                 if state["click_through"]:
                     root.after(50, lambda: (
@@ -3658,10 +6394,19 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                 set_text("shade", "SHADES: calibrate (right-click)",
                          shade_colour_for_count(cfg, None))
                 apply_style()
-                root.after(interval_ms, tick)
+                schedule_next(_tick_started)
                 return
+            smoother.enabled = bool(cfg.get("shade_smoothing", True))
+            try:
+                smoother.confirm = max(
+                    1, int(cfg.get("shade_confirm_reads", 2)))
+            except (TypeError, ValueError):
+                smoother.confirm = 2
+            _shade_started = time.monotonic()
             reading = read_shade_detailed(
                 buff_frame_ext, templates["shade"], cfg)
+            state["shade_ms"] = (time.monotonic()
+                                 - _shade_started) * 1000.0
             if reading.truncated and time.monotonic() - state.get(
                     "last_trunc_warn", 0) >= 10:
                 state["last_trunc_warn"] = time.monotonic()
@@ -3671,6 +6416,7 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                       "the full number strip.")
             raw_count = reading.count
             count = smoother.update(raw_count)
+            root._shade_count = count
             set_text("shade",
                      f"SHADES: {'?' if count is None else count}",
                      shade_colour_for_count(cfg, count))
@@ -3722,10 +6468,34 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                     if is_hex_colour(cfg.get("eclipse_charging_colour"))
                     else "#9a9ab0")
 
+            # READY cue ordering (1.1.16): display text is already
+            # set above; paint READY + start/paint flash FIRST,
+            # sound last (async, pre-synthesized). Debug PNG writes
+            # below must never sit between detection and paint.
+            now = time.monotonic()
+            if display != state.get("prev_eclipse_display"):
+                print(f"[debug] eclipse transition: "
+                      f"{state.get('prev_eclipse_display')} -> {display} "
+                      f"(sound_enabled={cfg.get('ready_sound_enabled')})")
+                state["prev_eclipse_display"] = display
+            state["was_ready"] = ready_now
+            _fired = state["ready_tracker"].update(display, now, cfg)
+            if _fired["sound"] or _fired.get("flash"):
+                print(f"[info] Eclipse READY cue fired: "
+                      f"sound={_fired['sound']} flash={_fired.get('flash')}")
+                apply_style()
+                if _fired.get("flash"):
+                    trigger_ready_flash()
+                root.update_idletasks()
+                if _fired["sound"]:
+                    play_ready_sound(cfg)
+
             # Debug: every ~2s save the number crop + print exact values
             # Stephane can paste back (OCR raw, Eclipse yellow/glory).
             now_dbg = time.monotonic()
-            if cfg.get("debug") and now_dbg - state.get("last_debug", 0) >= 2:
+            if (cfg.get("debug")
+                    and getattr(root, "_ready_flash_started", None) is None
+                    and now_dbg - state.get("last_debug", 0) >= 2):
                 state["last_debug"] = now_dbg
                 try:
                     import cv2 as _cv2
@@ -3756,22 +6526,32 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                           f"yellow_fraction={None if colour is None else round(colour.yellow_fraction, 4)} "
                           f"glory_pct={None if colour is None else round(colour.glory_pct, 1)} "
                           f"eclipse_state={detected} display={display} "
+                          f"icon_region={icon_region} "
+                          f"ready_threshold_pct={min(float(cfg.get('eclipse_ready_glory_pct', 100.0)), 99.5)} "
+                          f"full_arc={cfg.get('eclipse_full_arc_fraction')} "
+                          f"hsv_low={cfg.get('eclipse_yellow_hsv_low')} "
+                          f"alpha={cfg.get('overlay_alpha')} "
+                          f"bg_opacity={cfg.get('overlay_bg_opacity')} "
+                          f"ui_score={state.get('ui_score')} "
+                          f"ui_template_score={state.get('ui_template_score')} "
+                          f"ui_hidden={state.get('ui_hidden')} "
+                          f"ui_template_scores={state.get('ui_template_scores')} "
+                          f"capture_fps={capture_fps(cfg):.0f} "
+                          f"tick_ms={state.get('last_tick_ms', 0):.1f} "
+                          f"shade_ms={state.get('shade_ms', 0):.1f} "
+                          f"ui_check_ms={state.get('ui_check_ms', 0):.1f} "
+                          f"visible={state.get('overlay_visible')} "
+                          f"reason={state.get('visibility_reason')} "
+                          f"manual={state.get('manual_visibility')} "
+                          f"startup_visible={state.get('startup_visible')} "
                           f"fg_title={get_foreground_window_title()!r}")
                 except Exception as exc:
                     print(f"[debug] failed: {exc}")
 
-            # Flash the background briefly the moment Eclipse becomes
-            # ready (only visible in READY style "bg" with
-            # keep-READY-bg OFF; keep ON = panel stays READY colour,
-            # style "frame" = solid frame while READY, normal panel).
-            now = time.monotonic()
-            if ready_now and not state["was_ready"]:
-                state["flash_until"] = now + 0.8
-            state["was_ready"] = ready_now
             apply_style()
         except Exception as exc:
             print(f"[warn] capture tick failed: {exc}")
-        root.after(interval_ms, tick)
+        schedule_next(_tick_started)
 
     print("Overlay running. Drag to move, tray icon (bottom-right) "
           "or right-click or "
@@ -3779,6 +6559,36 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
           "Esc (when focused) / tray Quit to quit, "
           f"{cfg['cooldown_hotkey'].upper()} = legacy timer, "
           f"{cfg['clickthrough_hotkey'].upper()} = toggle click-through.")
+    print(f"[info] Hotkeys: {str(cfg.get('visibility_hotkey','f10')).upper()}"
+          " show/hide, F8 click-through, F9 Settings.")
+    print(f"[info] v1.1 settings: ready_sound="
+          f"{cfg.get('ready_sound_enabled')} "
+          f"({ready_sound_name(cfg)}, vol="
+          f"{cfg.get('ready_sound_volume')}) hide_when_ui_open="
+          f"{cfg.get('hide_when_ui_open')} "
+          f"ui_heuristic_enabled={ui_heuristic_enabled(cfg)} "
+          f"ui_panel_threshold="
+          f"{cfg.get('ui_panel_threshold')} ui_template_threshold="
+          f"{cfg.get('ui_template_threshold')}")
+    print(f"[info] speed: capture_fps={capture_fps(cfg):.0f} "
+          f"tick={tick_interval_ms(cfg)}ms "
+          f"ui_check_interval={ui_check_interval(cfg):.2f}s "
+          f"ui_hide_confirm={ui_hide_confirm_reads(cfg)} "
+          f"ui_show_confirm={ui_confirm_reads(cfg)} "
+          f"shade_confirm={cfg.get('shade_confirm_reads')}")
+    if cfg.get("check_updates_on_startup", False):
+        def _startup_update():
+            result = check_for_update()
+            print(f"[info] {result['message']} {result['url']}")
+            if result["status"] == "update":
+                def _notify():
+                    try:
+                        prompt_and_maybe_update(
+                            result, quit_fn=root.destroy)
+                    except Exception:
+                        pass
+                root.after(0, _notify)
+        threading.Thread(target=_startup_update, daemon=True).start()
     if open_settings_on_start:
         root.after(300, show_settings)
     root.after(100, tick)
@@ -4444,13 +7254,70 @@ def run_self_test() -> int:
           and shade_colour_for_count(_ccfg, 1) == "#ff4444"
           and shade_colour_for_count(_ccfg, 7) == "#00ff66")
     _ccfg["shade_colours_enabled"] = False
-    check("per-count colours disabled -> default shade colour",
-          shade_colour_for_count(_ccfg, 7) == _ccfg["shade_colour"])
+    check("per-count colours disabled -> Shades=0 colour fallback",
+          shade_colour_for_count(_ccfg, 7)
+          == _ccfg["shade_colours"]["0"])
     _ccfg["shade_colours_enabled"] = True
     _ccfg["shade_colours"]["3"] = "not-a-colour"
-    check("invalid per-count colour falls back to default",
-          shade_colour_for_count(_ccfg, 3) == _ccfg["shade_colour"]
-          and shade_colour_for_count(_ccfg, None) == _ccfg["shade_colour"])
+    check("invalid per-count colour falls back to Shades=0 colour",
+          shade_colour_for_count(_ccfg, 3)
+          == _ccfg["shade_colours"]["0"]
+          and shade_colour_for_count(_ccfg, None)
+          == _ccfg["shade_colours"]["0"])
+    # 1.1.14: per-count opacity blends toward panel bg; no
+    # separate default colour (Shades=0 is the fallback).
+    _ocfg = load_config(Path("/nonexistent-config.json"))
+    check("1.1.14 shade opacities default 1.0 for 0-7, no shade_colour",
+          _ocfg["shade_opacities"] == {str(_i): 1.0 for _i in range(8)}
+          and "shade_colour" not in _ocfg)
+    _ocfg["overlay_bg_colour"] = "#000000"
+    _ocfg["shade_colours"]["7"] = "#00ff66"
+    _ocfg["shade_opacities"]["7"] = 0.5
+    _ocfg["shade_opacities"]["0"] = 0.0
+    check("1.1.14 opacity blends colour toward panel bg",
+          shade_colour_for_count(_ocfg, 7) == "#008033"
+          and shade_colour_for_count(_ocfg, 7, panel_bg="#ffffff")
+          == "#80ff b2".replace(" ", "")
+          and shade_colour_for_count(_ocfg, 0) == "#000000"
+          and blend_colour("#ff0000", "#000000", 1.0) == "#ff0000"
+          and blend_colour("#ff0000", "#000000", 0.0) == "#000000"
+          and blend_colour("#f00", "#000", 0.5) == "#800000")
+    _ocfg["shade_opacities"]["7"] = "junk"
+    _ocfg["shade_opacities"]["6"] = 5
+    check("1.1.14 opacity junk/clamp safe, fallback is Shades=0",
+          shade_opacity_for_count(_ocfg, 7) == 1.0
+          and shade_opacity_for_count(_ocfg, 6) == 1.0
+          and shade_opacity_for_count({}, 3) == 1.0
+          and shade_colour_for_count(
+              dict(_ocfg, shade_colours_enabled=False), 7)
+          == _ocfg["shade_colours"]["0"])
+    import inspect as _insp_op
+    _op_src = _insp_op.getsource(open_settings_window)
+    check("1.1.14 Settings: opacity sliders, no default colour row",
+          "shade_opacities" in _op_src
+          and "Opacity slider beside each colour" in _op_src
+          and "_shade_preview_count" in _op_src
+          and "Shade text (default)" not in _op_src
+          and "Shade text colour" not in _op_src)
+    with _tf.TemporaryDirectory() as _tmp_op:
+        _op_path = Path(_tmp_op) / "config.json"
+        _op_path.write_text(json.dumps({
+            "shade_colour": "#123456", "overlay_x": 321,
+            "shade_colours": {"0": "#abcdef"},
+            "shade_opacities": {"7": 0.25}}), encoding="utf-8")
+        _op_back = load_config(_op_path)
+        save_config(_op_back, _op_path)
+        _op_saved = json.loads(_op_path.read_text(encoding="utf-8"))
+    check("1.1.14 old config: shade_colour dropped, rest kept",
+          "shade_colour" not in _op_back
+          and "shade_colour" not in _op_saved
+          and _op_back["overlay_x"] == 321
+          and _op_back["shade_colours"]["0"] == "#abcdef"
+          and _op_back["shade_opacities"]["7"] == 0.25
+          and _op_back["shade_opacities"]["0"] == 1.0
+          and shade_colour_for_count(
+              dict(_op_back, shade_colours_enabled=False), 5)
+          == "#abcdef")
     check("overlay font sizes scale + clamp",
           overlay_font_sizes({"overlay_scale": 1.0}) == (28, 18)
           and overlay_font_sizes({"overlay_scale": 2.0}) == (56, 36)
@@ -4494,7 +7361,7 @@ def run_self_test() -> int:
           and resolve_settings_theme(
               dict(_vcfg, settings_theme="bogus"), False) == "dark")
     # Smooth two-window alpha: text = overall, panel = overall *
-    # background opacity; 0 = floating text, flash = solid panel.
+    # background opacity; 0 = floating text.
     _a = overlay_alphas(dict(_vcfg, overlay_alpha=0.8,
                              overlay_bg_opacity=0.5))
     check("smooth alphas: text=overall, bg=overall*bg_opacity",
@@ -4504,19 +7371,12 @@ def run_self_test() -> int:
           overlay_alphas(dict(_vcfg, overlay_bg_opacity=0))["bg_alpha"] == 0
           and overlay_alphas(dict(_vcfg, overlay_alpha=0.8,
                                   overlay_bg_opacity=1))["bg_alpha"] == 0.8)
-    check("smooth alphas: clamp + junk + flash solid",
+    check("smooth alphas: clamp + junk safe",
           overlay_alphas(dict(_vcfg, overlay_alpha=7,
                               overlay_bg_opacity=7))["bg_alpha"] == 1.0
           and overlay_alphas(dict(_vcfg, overlay_alpha="junk",
                                   overlay_bg_opacity="junk")
-                             )["bg_alpha"] == 0.85
-          and overlay_panel_style(
-              dict(_vcfg, keep_ready_bg_colour=False,
-                   overlay_bg_opacity=0.1),
-              "ready", flash=True)["bg_opacity"] == 1.0
-          and overlay_panel_style(
-              dict(_vcfg, overlay_bg_opacity=0.1),
-              "ready", flash=True)["bg_opacity"] == 0.1)
+                             )["bg_alpha"] == 0.85)
     # Background-window sync with mock windows: geometry/alpha/
     # colour applied once, unchanged state is a no-op, alpha 0
     # hides, withdrawn text window keeps panel hidden.
@@ -4549,13 +7409,14 @@ def run_self_test() -> int:
     _calls_after_first = len(_bg_m.calls)
     _sync2 = sync_background_window(_root_m, _bg_m, 300, 80,
                                     "#101018", 0.4)
-    check("bg window sync: geometry/alpha/colour, then no-op",
+    check("bg window sync: geometry/alpha/colour, then alpha-only",
           _sync1 and _sync2
           and ("geometry", "300x80+40+50") in _bg_m.calls
           and ("attributes", ("-alpha", 0.4)) in _bg_m.calls
           and ("configure", {"bg": "#101018"}) in _bg_m.calls
           and ("deiconify",) in _bg_m.calls
-          and len(_bg_m.calls) == _calls_after_first)
+          and len(_bg_m.calls) == _calls_after_first + 1
+          and _bg_m.calls[-1] == ("attributes", ("-alpha", 0.4)))
     check("bg window sync: READY colour + alpha change re-syncs",
           sync_background_window(_root_m, _bg_m, 300, 80,
                                  "#FFD75E", 0.85)
@@ -4572,13 +7433,18 @@ def run_self_test() -> int:
     check("bg window sync: no window = fallback signal",
           sync_background_window(_root_m, None, 300, 80,
                                  "#101018", 0.4) is False)
+    _root_i, _bg_i = _MockWin(x=200, y=300), _MockWin()
+    sync_background_window(_root_i, _bg_i, 190, 60, "#060606", 0.5,
+                           offset_x=5, offset_y=5)
+    check("1.1.10 bg window inset inside frame band",
+          ("geometry", "190x60+205+305") in _bg_i.calls)
     check("no dither/stipple code remains",
           "bg_opacity_dither_level" not in globals()
           and "dither_bitmap_data" not in globals()
           and "_stipple_bitmap" not in globals())
     # Keep-READY-background toggle (default ON): panel stays in the
     # READY colour while READY, at the background opacity;
-    # OFF = old brief flash; ACTIVE/charging unchanged either way.
+    # OFF = normal background; ACTIVE/charging unchanged.
     check("keep_ready_bg_colour defaults ON",
           _vcfg["keep_ready_bg_colour"] is True)
     check("ACTIVE bg defaults: deep purple, keep ON",
@@ -4624,23 +7490,14 @@ def run_self_test() -> int:
                            "frame_colour": "#FFD75E",
                            "frame_thickness": 0,
                            "frame_reserved_thickness": 0})
-    check("READY + keep on + flash window -> still READY colour",
-          overlay_panel_style(_vcfg, "ready", flash=True)["bg"]
-          == "#FFD75E")
     check("READY + keep on respects background opacity",
           overlay_panel_style(dict(_vcfg, overlay_bg_opacity=0.5),
                               "ready")["bg_opacity"] == 0.5
           and overlay_panel_style(dict(_vcfg, overlay_bg_opacity=0),
                                   "ready")["bg_opacity"] == 0)
     _keep_off = dict(_vcfg, keep_ready_bg_colour=False)
-    check("READY + keep off -> brief flash, then normal background",
-          overlay_panel_style(_keep_off, "ready", flash=True)
-          == {"bg": READY_FLASH_BG_COLOUR, "bg_opacity": 1.0,
-              "ready_panel": False, "active_panel": False,
-              "coloured_panel": False, "frame_visible": False,
-              "frame_colour": "#FFD75E", "frame_thickness": 0,
-              "frame_reserved_thickness": 0}
-          and overlay_panel_style(_keep_off, "ready")
+    check("READY + keep off -> normal background (no flash)",
+          overlay_panel_style(_keep_off, "ready")
           == {"bg": _vcfg["overlay_bg_colour"], "bg_opacity": 1.0,
               "ready_panel": False, "active_panel": False,
               "coloured_panel": False, "frame_visible": False,
@@ -4671,17 +7528,22 @@ def run_self_test() -> int:
               dict(_vcfg, overlay_bg_opacity=0.25), "ready") is None
           and ready_panel_text_colour(
               dict(_vcfg, overlay_bg_opacity=0), "ready") is None
-          and ready_panel_text_colour(_keep_off, "ready",
-                                      flash=True) is None)
+          and ready_panel_text_colour(_keep_off, "ready") is None)
     _layout = compute_overlay_layout(120, 34, 100, 22, _vcfg)
     check("layout: two rows, Eclipse under Shades",
           _layout["skill_y"] > _layout["shade_y"]
-          and _layout["height"] == _vcfg.get("overlay_scale", 1) * 0
-          + 3 + 34 + 22 + 3)
-    check("layout: configured width wins over auto",
+          and _layout["height"] == 8 + 6 + 34 + 22 + 6 + 8
+          and _layout["flash_thickness"] == 8
+          and _layout["pad_x"] == 18 and _layout["pad_y"] == 6)
+    check("layout: configured width = panel width, frame added outside",
           compute_overlay_layout(120, 34, 100, 22,
                                  dict(_vcfg, overlay_width=400)
-                                 )["width"] == 400)
+                                 )["width"] == 416
+          and compute_overlay_layout(
+              120, 34, 100, 22,
+              dict(_vcfg, overlay_width=400,
+                   eclipse_ready_style="frame",
+                   ready_frame_thickness=5))["width"] == 426)
     # Centred text: both lines at panel centre, auto + configured
     # width + scaled, regardless of differing line widths.
     check("layout: SHADES + Eclipse centred in panel",
@@ -4689,10 +7551,10 @@ def run_self_test() -> int:
           == _layout["centre_x"] == _layout["width"] / 2
           and compute_overlay_layout(
               200, 34, 80, 22, dict(_vcfg, overlay_width=400)
-              )["shade_x"] == 200
+              )["shade_x"] == 208
           and compute_overlay_layout(
               200, 34, 80, 22, dict(_vcfg, overlay_width=400)
-              )["skill_x"] == 200
+              )["skill_x"] == 208
           and compute_overlay_layout(
               240, 68, 160, 44, dict(_vcfg, overlay_scale=2.0)
               )["shade_x"] == compute_overlay_layout(
@@ -4704,16 +7566,13 @@ def run_self_test() -> int:
                       ready_frame_colour="#00ccff",
                       ready_frame_thickness=5)
     _frame_panel = overlay_panel_style(_frame_cfg, "ready")
-    check("READY frame style: normal bg, frame visible, no flash",
+    check("READY frame style: normal bg, frame visible",
           _frame_panel["bg"] == _vcfg["overlay_bg_colour"]
           and _frame_panel["frame_visible"] is True
           and _frame_panel["frame_colour"] == "#00ccff"
           and _frame_panel["frame_thickness"] == 5
           and _frame_panel["ready_panel"] is False
           and _frame_panel["coloured_panel"] is False
-          and overlay_panel_style(_frame_cfg, "ready",
-                                  flash=True)["bg"]
-          == _vcfg["overlay_bg_colour"]
           and panel_text_colour(_frame_cfg, "ready") is None)
     check("READY frame: hidden when not READY, ACTIVE bg unchanged",
           all(overlay_panel_style(_frame_cfg, _st)["frame_visible"]
@@ -4752,8 +7611,8 @@ def run_self_test() -> int:
           and _frame_layout["height"] == _layout["height"] + 10
           and (_frame_layout["panel_x0"], _frame_layout["panel_y0"],
                _frame_layout["panel_x1"], _frame_layout["panel_y1"])
-          == (5, 5, _frame_layout["width"] - 5,
-              _frame_layout["height"] - 5)
+          == (13, 13, _frame_layout["width"] - 13,
+              _frame_layout["height"] - 13)
           and _frame_layout["shade_x"] == _frame_layout["skill_x"]
           == _frame_layout["width"] / 2
           and _layout["frame_thickness"] == 0)
@@ -4820,7 +7679,7 @@ def run_self_test() -> int:
           and _both_layout["width"] == _layout["width"] + 18
           and _both_layout["height"] == _layout["height"] + 18
           and (_both_layout["panel_x0"], _both_layout["panel_y0"])
-          == (9, 9)
+          == (17, 17)
           and _both_layout["shade_x"] == _both_layout["width"] / 2
           and compute_overlay_layout(
               120, 34, 100, 22,
@@ -5152,6 +8011,810 @@ def run_self_test() -> int:
                            meipass=str(Path(_tmp3) / "bundled"))
               == _base / "defaults")
 
+
+    # --- 1.2.0 prompted update (Update now / Later, mocks) ---
+    _rel = {"tag_name": "v9.9.9", "html_url": "https://example/r",
+            "assets": [{"name": "PoE2ShadeOverlay.exe",
+                        "browser_download_url": "https://example/portable"},
+                       {"name": "PoE2ShadeOverlay-Setup-9.9.9.exe",
+                        "browser_download_url": "https://example/setup"}]}
+    _upd = check_for_update(fetcher=lambda u: _rel, current="1.2.0")
+    _calls = []
+    _later = perform_update(_upd, lambda r: False,
+                            download_fn=lambda u: _calls.append(u))
+    _inst = perform_update(
+        _upd, lambda r: True,
+        download_fn=lambda u: _calls.append(u) or Path("/tmp/setup.exe"),
+        run_fn=lambda c: _calls.append(c),
+        quit_fn=lambda: _calls.append("quit"))
+    _fb = perform_update(
+        _upd, lambda r: True,
+        download_fn=lambda u: (_ for _ in ()).throw(OSError("net")),
+        open_fn=lambda u: _calls.append(("open", u)))
+    check("1.2.0 update: prompt Later=no download, Update now=install, fail=Releases",
+          _upd["status"] == "update"
+          and _upd["asset_url"] == "https://example/setup"
+          and _later == "later" and _inst == "installing"
+          and _fb == "fallback"
+          and _calls[0] == "https://example/setup"
+          and "/SILENT" in _calls[1] and _calls[2] == "quit"
+          and _calls[3] == ("open", "https://example/r")
+          and check_for_update(fetcher=lambda u: _rel,
+                               current="9.9.9")["status"] == "current")
+
+    # --- v1.1.0: F10 / sound / UI-hide / updates ---
+    _ncfg = load_config(Path("/nonexistent-config.json"))
+    check("1.1.10 defaults: F10, sound ON, no pulse keys, UI-hide ON",
+          _ncfg["visibility_hotkey"] == "f10"
+          and parse_hotkey_vk("f10") == 0x79
+          and _ncfg["ready_sound_enabled"] is True
+          and not any(k in _ncfg for k in OBSOLETE_CONFIG_KEYS)
+          and "ready_pulse_envelope" not in globals()
+          and "ready_pulse_style" not in globals()
+          and _ncfg["hide_when_ui_open"] is True
+          and _ncfg["check_updates_on_startup"] is False
+          and APP_VERSION == "1.2.0"
+          and _ncfg["ui_heuristic_enabled"] is False)
+    check("F10 manual override beats UI-hide, Settings beats manual",
+          resolve_overlay_visibility(True, False, ui_hidden=False) is False
+          and resolve_overlay_visibility(True, True, ui_hidden=True) is True
+          and resolve_overlay_visibility(True, None, ui_hidden=True) is False
+          and resolve_overlay_visibility(False, False,
+                                         settings_open=True,
+                                         ui_hidden=True) is True)
+    _rt = ReadyTransitionTracker()
+    check("READY sound: fire once on transition, not while ready",
+          _rt.update("charging", 0.0, _ncfg) == {"sound": False, "flash": False}
+          and _rt.update("ready", 1.0, _ncfg) == {"sound": True, "flash": True}
+          and _rt.update("ready", 1.5, _ncfg) == {"sound": False, "flash": False}
+          and _rt.update("active", 2.0, _ncfg)["sound"] is False)
+    check("READY cue cooldown blocks rapid re-fire",
+          _rt.update("ready", 2.5, _ncfg) == {"sound": False, "flash": False})
+    _rt2 = ReadyTransitionTracker()
+    check("READY cue toggles off respected (sound/flash independent)",
+          _rt2.update("ready", 10.0, dict(_ncfg, ready_sound_enabled=False))
+          == {"sound": False, "flash": True}
+          and ReadyTransitionTracker().update(
+              "ready", 10.0, dict(_ncfg, ready_sound_enabled=False,
+                                  ready_flash_enabled=False))
+          == {"sound": False, "flash": False})
+    _wav = make_tone_wav_bytes("chime", 0.5)
+    _wav_quiet = make_tone_wav_bytes("ding", 0.0)
+    check("generated WAV tones: header, volume scales samples",
+          _wav[:4] == b"RIFF" and len(_wav) > 5000
+          and set(_wav_quiet[44:]) <= {0}
+          and ready_sound_name({"ready_sound": "junk"}) == "chime"
+          and play_ready_sound(_ncfg) is (sys.platform == "win32"))
+    _whoosh = make_tone_wav_bytes("whoosh", 0.5)
+    _whoosh_quiet = make_tone_wav_bytes("whoosh", 0.0)
+    _whoosh_loud = make_tone_wav_bytes("whoosh", 1.0)
+    import struct as _struct
+    _ws = _struct.unpack(
+        f"<{(len(_whoosh) - 44) // 2}h", _whoosh[44:])
+    _ws_loud = _struct.unpack(
+        f"<{(len(_whoosh_loud) - 44) // 2}h", _whoosh_loud[44:])
+    check("READY whoosh: generated noise sweep, volume applies",
+          _whoosh[:4] == b"RIFF" and len(_whoosh) > 15000
+          and set(_whoosh_quiet[44:]) <= {0}
+          and max(abs(v) for v in _ws) > 5000
+          and max(abs(v) for v in _ws_loud)
+          > max(abs(v) for v in _ws) * 1.8
+          and ready_sound_name({"ready_sound": "whoosh"}) == "whoosh"
+          and ready_sound_name({}) == "chime")
+    # 1.1.6: four auditioned sounds, synthesized in code.
+    _new_sounds = {"shadow_whisper": 0.9, "blade_unsheathe": 0.6,
+                   "deep_gong": 1.0, "power_up": 0.7}
+    _sounds_ok = True
+    for _sn, _sdur in _new_sounds.items():
+        _b = make_tone_wav_bytes(_sn, 0.5)
+        _b0 = make_tone_wav_bytes(_sn, 0.0)
+        _b1 = make_tone_wav_bytes(_sn, 1.0)
+        _s = _struct.unpack(f"<{(len(_b) - 44) // 2}h", _b[44:])
+        _s1 = _struct.unpack(f"<{(len(_b1) - 44) // 2}h", _b1[44:])
+        _sounds_ok = _sounds_ok and (
+            _b[:4] == b"RIFF"
+            and abs((len(_b) - 44) / 2 / 22050 - _sdur) < 0.02
+            and set(_b0[44:]) <= {0}
+            and max(abs(v) for v in _s) > 5000
+            and max(abs(v) for v in _s1)
+            > max(abs(v) for v in _s) * 1.8
+            and _b == make_tone_wav_bytes(_sn, 0.5)  # deterministic
+            and ready_sound_name({"ready_sound": _sn}) == _sn)
+    check("1.1.6 READY sounds: whisper/blade/gong/power-up synth",
+          _sounds_ok
+          and list(READY_SOUND_LABELS.values()) == [
+              "Chime", "Ding", "Low", "Whoosh", "Shadow Whisper",
+              "Blade Unsheathe", "Deep Gong", "Power-Up",
+              "Void Implosion", "Eclipse Shadow Surge"]
+          and ready_sound_name(
+              {"ready_sound": "Shadow Whisper"}) == "shadow_whisper"
+          and ready_sound_name(
+              {"ready_sound": "power-up"}) == "power_up")
+    # 1.1.15: Void Implosion + Eclipse Shadow Surge synth, flash.
+    _deep_ok = True
+    for _sn, _sdur in {"void_implosion": 1.3,
+                       "eclipse_shadow_surge": 1.5}.items():
+        _b = make_tone_wav_bytes(_sn, 0.5)
+        _b0 = make_tone_wav_bytes(_sn, 0.0)
+        _s = _struct.unpack(f"<{(len(_b) - 44) // 2}h", _b[44:])
+        _deep_ok = _deep_ok and (
+            _b[:4] == b"RIFF"
+            and abs((len(_b) - 44) / 2 / 22050 - _sdur) < 0.02
+            and set(_b0[44:]) <= {0} and max(abs(v) for v in _s) > 5000
+            and _b == make_tone_wav_bytes(_sn, 0.5)
+            and ready_sound_name({"ready_sound": _sn}) == _sn)
+    check("1.1.15 READY sounds: void implosion + shadow surge synth",
+          _deep_ok
+          and ready_sound_name({"ready_sound": "Void Implosion"})
+          == "void_implosion"
+          and ready_sound_name({"ready_sound": "Eclipse Shadow Surge"})
+          == "eclipse_shadow_surge")
+    check("1.1.15 READY flash: default ON, envelope 3 peaks, layout band",
+          _ncfg["ready_flash_enabled"] is True
+          and ready_flash_thickness_px(_ncfg) == 8
+          and ready_flash_thickness_px(
+              dict(_ncfg, ready_flash_enabled=False)) == 0
+          and ready_flash_intensity(0, 1.2) == 1.0
+          and ready_flash_intensity(0.4, 1.2) > 0.99
+          and ready_flash_intensity(0.8, 1.2) > 0.99
+          and ready_flash_intensity(0.35, 1.2) < 0.15
+          and ready_flash_intensity(1.2, 1.2) == 0.0
+          and ready_flash_intensity(-1, 1.2) == 0.0
+          and blend_colour("#ffffff", "#FFF3A0", 1.0) == "#ffffff"
+          and blend_colour("#ffffff", "#FFF3A0", 0.0) == "#fff3a0"
+          and compute_overlay_layout(
+              120, 34, 100, 22, dict(_vcfg, eclipse_ready_style="frame",
+                                     ready_frame_thickness=5)
+              )["panel_x0"] == 13
+          and "Test flash" in __import__("inspect").getsource(
+              open_settings_window)
+          and "ready_flash_enabled" in __import__("inspect").getsource(
+              open_settings_window))
+    # 1.1.16: READY paint/flash before sound; synth cached+async.
+    _run_src16 = __import__("inspect").getsource(run_overlay)
+    _cue16 = _run_src16[_run_src16.index("READY cue ordering"):]
+    _order16 = (_cue16.index("apply_style()")
+                < _cue16.index("trigger_ready_flash()")
+                < _cue16.index("root.update_idletasks()")
+                < _cue16.index("play_ready_sound(cfg)"))
+    _cache_a = _ready_sound_bytes("shadow_whisper", 0.2)
+    _cache_b = _ready_sound_bytes("shadow_whisper", 0.2)
+    _played16 = []
+    _t16 = time.perf_counter()
+    _ok16 = play_ready_sound(
+        dict(_ncfg, ready_sound="eclipse_shadow_surge",
+             ready_sound_volume=0.33),
+        _player=lambda d: _played16.append(d))
+    _elapsed16 = time.perf_counter() - _t16
+    if _ready_sound_thread is not None:
+        _ready_sound_thread.join(timeout=5)
+    check("1.1.16 READY ordering: paint+flash before async sound",
+          _order16 and _cache_a is _cache_b
+          and _ok16 is True and _elapsed16 < 0.02
+          and len(_played16) == 1 and _played16[0][:4] == b"RIFF"
+          and "prewarm_ready_sound(cfg)" in _run_src16
+          and "_flash_active" in _run_src16)
+    # 1.1.10: pulse/flash removed entirely; old keys migrated out,
+    # Settings has no pulse UI, READY colour/frame stay static.
+    import inspect as _insp_pulse
+    _settings_src = _insp_pulse.getsource(open_settings_window)
+    _run_src = _insp_pulse.getsource(run_overlay)
+    with tempfile.TemporaryDirectory() as _tmp_pulse:
+        _pp = Path(_tmp_pulse) / "config.json"
+        _pp.write_text(json.dumps({
+            "ready_pulse_enabled": True, "ready_pulse_seconds": 0.9,
+            "ready_pulse_style": "flash", "overlay_x": 123}),
+            encoding="utf-8")
+        _pcfg = load_config(_pp)
+        save_config(dict(_pcfg, ready_pulse_style="pulse"), _pp)
+        _saved = json.loads(_pp.read_text(encoding="utf-8"))
+    check("1.1.10 pulse/flash removed: keys dropped, no Settings UI",
+          not any(k in _pcfg for k in OBSOLETE_CONFIG_KEYS)
+          and _pcfg["overlay_x"] == 123
+          and not any(k in _saved for k in OBSOLETE_CONFIG_KEYS)
+          and "Test pulse" not in _settings_src
+          and "Pulse style" not in _settings_src
+          and "ready_pulse" not in _settings_src
+          and "start_pulse" not in _run_src
+          and overlay_panel_style(_ncfg, "ready")["bg"] == "#FFD75E")
+    check("1.1.10 drag visibility: drag/grace/focus force visible",
+          visibility_decision(False, None, ui_hidden=True,
+                              dragging=True) == (True, "dragging")
+          and visibility_decision(False, False, dragging=True)
+          == (True, "dragging")
+          and drag_visibility_active(True, 0, 100)
+          and drag_visibility_active(False, 102, 100)
+          and not drag_visibility_active(False, 99, 100)
+          and drag_visibility_active(False, 0, 100,
+                                     overlay_focused=True)
+          and "drag_until" in _run_src
+          and "update_idletasks" in _run_src)
+    # 1.1.11: missing digit 7 (defaults ship 1-6) force-matched 7->2.
+    with tempfile.TemporaryDirectory() as _tmp_dig:
+        _dd = Path(_tmp_dig)
+        for _d in "123456":
+            (_dd / f"{_d}.png").write_bytes(b"x")
+        _st = digit_template_status(_dd, 7)
+        (_dd / "0.png").write_bytes(b"x")  # stray 0 must be ignored
+        check("1.1.13 digit status: 1-7 only, no digit 0, 7 missing",
+              expected_digit_templates(7) == list("1234567")
+              and _st["present"] == list("123456")
+              and _st["missing"] == ["7"]
+              and _st["missing_needed"] == ["7"]
+              and "Missing: 7" in _st["label"]
+              and "0" not in _st["label"]
+              and missing_digit_templates(_dd, 7) == ["7"]
+              and digit_template_status(_dd, 7)["present"]
+              == list("123456"))
+        (_dd / "7.png").write_bytes(b"x")
+        check("1.1.11 digit status: 7 calibrated clears warning",
+              digit_template_status(_dd, 7)["missing_needed"] == [])
+    _set_src = _insp_pulse.getsource(open_settings_window)
+    check("1.1.13 Settings: per-digit 1-7 buttons, no digit 0",
+          "Shade digit templates (1-7)" in _set_src
+          and "Shade digit templates (0-7)" not in _set_src
+          and "Calibrate digit 0" not in _set_src
+          and "Calibrate digit {_d}" in _set_src
+          and "7 missing: 7 Shades may show as 2" in _set_src
+          and "digit_template_status" in _set_src)
+    _read_src = _insp_pulse.getsource(read_shade_detailed)
+    check("1.1.11 OCR sanity: incomplete templates held for OCR",
+          "held pending OCR" in _read_src
+          and "OCR overrode template" in _read_src
+          and "WARNING missing digit templates" in _read_src)
+    # 1.1.12: auto-learn digit 7 (Stephane cannot pause at 7).
+    def _synth_seven(dx=0):
+        _img = np.zeros((22, 30, 3), dtype=np.uint8)
+        _img[4:6, 10 + dx:20 + dx] = 230          # top bar
+        for _i in range(12):                       # diagonal
+            _x = 18 + dx - _i // 2
+            _img[6 + _i, _x:_x + 2] = 230
+        return _img
+    _seven = _synth_seven()
+    _fix2 = cv2.imread(str(fixture_path("shade_digit_2.png")))
+    _fix3 = cv2.imread(str(fixture_path("shade_digit_3.png")))
+    check("1.1.12 shape check: synthetic 7 passes, real 2/3 fail",
+          _looks_like_digit_seven(_seven)
+          and not _looks_like_digit_seven(_fix2)
+          and not _looks_like_digit_seven(_fix3))
+    with tempfile.TemporaryDirectory() as _tmp_al:
+        _ad = Path(_tmp_al)
+        _learner = DigitAutoLearner()
+        _r = [_learner.observe(7, _synth_seven(_dx), _ad, now=100 + _i,
+                               ocr_value=7, best_template=2)
+              for _i, _dx in enumerate((0, 0, 1))]
+        check("1.1.12 auto-learn: 3 consistent OCR 7 reads save 7.png",
+              _r[0][0] is None and "1/3" in _r[0][1]
+              and _r[1][0] is None and "2/3" in _r[1][1]
+              and _r[2][0] == _ad / "7.png" and (_ad / "7.png").exists()
+              and "AUTO-LEARNED digit 7" in _r[2][1]
+              and digit_template_status(_ad, 7)["missing_needed"]
+              == list("123456"))
+        _before = (_ad / "7.png").read_bytes()
+        _again = _learner.observe(7, _seven, _ad, now=200, ocr_value=7)
+        check("1.1.12 auto-learn: never overwrites existing 7",
+              _again[0] is None and "already calibrated" in _again[1]
+              and (_ad / "7.png").read_bytes() == _before)
+    with tempfile.TemporaryDirectory() as _tmp_al2:
+        _ad2 = Path(_tmp_al2)
+        _l2 = DigitAutoLearner()
+        _bad = [_l2.observe(7, _fix2, _ad2, now=_i, ocr_value=7)
+                for _i in range(3)]
+        _stale = DigitAutoLearner()
+        _stale.observe(7, _seven, _ad2, now=0, ocr_value=7)
+        _stale.observe(7, _seven, _ad2, now=1, ocr_value=7)
+        _late = _stale.observe(7, _seven, _ad2, now=100, ocr_value=7)
+        check("1.1.12 auto-learn guards: 2-shape + stale reads rejected",
+              all(_b[0] is None for _b in _bad)
+              and not (_ad2 / "7.png").exists()
+              and _late[0] is None and "1/3" in _late[1])
+    check("1.1.12 wired: read path + Settings mention auto-learn",
+          "auto-learn" in _read_src
+          and "Missing digits auto-learn" in _set_src)
+    _dark_panel = np.full((720, 1280, 3), 30, dtype=np.uint8)
+    _rng = np.random.default_rng(7)
+    _world = _rng.integers(0, 255, (720, 1280, 3), dtype=np.uint8)
+    _half = _world.copy(); _half[:, 640:] = 25
+    check("UI heuristic: panel high, world low, right-panel high",
+          ui_panel_score(_dark_panel) > 0.9
+          and ui_panel_score(_world) < 0.2
+          and ui_panel_score(_half) > 0.9
+          and ui_panel_score(None) == 0.0)
+    _ut = UiHideTracker()
+    check("UI hide hysteresis: hide-confirm honoured, 2 closed show",
+          _ut.update(True, 2, 0.8, hide_confirm_reads=2) is False
+          and _ut.update(True, 2, 0.8, hide_confirm_reads=2) is True
+          and _ut.update(False, 2, 0.1) is True
+          and _ut.update(False, 2, 0.1) is False
+          and _ut.update(True, 2) is True   # default: hide on 1st
+          and _ut.update(None) is False and _ut.state == "visible")
+    check("UI template readiness + expanded region clamp",
+          expanded_search_region({"x": 5, "y": 5, "w": 50, "h": 20}, 24,
+                                 100, 80) == {"x": 0, "y": 0, "w": 79, "h": 49}
+          and ui_template_ready(
+              {"ui_inventory_region": {"w": 100, "h": 50}},
+              "inventory", np.zeros((20, 40, 3), dtype=np.uint8))
+          and not ui_template_ready(_ncfg, "inventory", None))
+    check("update version compare",
+          version_is_newer("v1.2.0", "1.1.0")
+          and not version_is_newer("v1.1.0", "1.1.0")
+          and not version_is_newer("v1.0.9", "1.1.0")
+          and parse_version("junk") == ())
+    check("update check mock: update/current/error/no-release",
+          check_for_update(fetcher=lambda u: {
+              "tag_name": "v9.9.9", "html_url": "https://x"})["status"]
+          == "update"
+          and check_for_update(fetcher=lambda u: {
+              "tag_name": "v1.1.0"})["status"] == "current"
+          and check_for_update(fetcher=lambda u: {
+              "tag_name": ""})["status"] == "error"
+          and check_for_update(
+              fetcher=lambda u: (_ for _ in ()).throw(OSError("down"))
+              )["status"] == "error")
+    check("autostart command quoting",
+          autostart_command(r"C:\Games\PoE2ShadeOverlay.exe", frozen=True)
+          == r'"C:\Games\PoE2ShadeOverlay.exe"'
+          and "overlay.py" in autostart_command("python.exe", frozen=False))
+    # --- 1.1.1 debug fixes: sound thread, Settings ---
+    # READY transition fires sound exactly once (simulated tick)
+    _rt3 = ReadyTransitionTracker()
+    _seq = [_rt3.update(st, t, _ncfg) for st, t in
+            (("charging", 0.0), ("ready", 1.0), ("ready", 1.2),
+             ("active", 5.0), ("ready", 6.0))]
+    check("READY transition sequence fires sound hook",
+          _seq[1] == {"sound": True, "flash": True}
+          and _seq[2] == {"sound": False, "flash": False}
+          and _seq[4] == {"sound": True, "flash": True})
+    # Sound playback keeps WAV bytes alive (sync-in-thread player)
+    _played = []
+    _ok = play_ready_sound(_ncfg, _player=lambda d: _played.append(d))
+    if _ready_sound_thread is not None:
+        _ready_sound_thread.join(timeout=5)
+    check("READY sound plays full WAV via player hook",
+          _ok is True and len(_played) == 1
+          and _played[0][:4] == b"RIFF" and len(_played[0]) > 5000)
+    # Settings reopen: withdrawn (post-calibration) must deiconify
+    check("Settings reopen action: create/deiconify/lift",
+          settings_reopen_action(False, False) == "create"
+          and settings_reopen_action(True, False) == "deiconify"
+          and settings_reopen_action(True, True) == "lift")
+    # Calibration cancel AND complete both restore Settings;
+    # double-start ignored; tick guard flag clears after finish.
+    _cs = CalibrationSession()
+    _started = _cs.start("ui-inventory", settings_was_open=True)
+    _double = _cs.start("ui-stash", settings_was_open=True)
+    _cancel_out = _cs.finish()          # Esc/cancel path
+    _cs2 = CalibrationSession()
+    _cs2.start("ui-map", settings_was_open=True)
+    _done_out = _cs2.finish()           # saved path
+    _cs3 = CalibrationSession()
+    _cs3.start("buff-region", settings_was_open=False)
+    check("calibration cancel/complete releases + restores Settings",
+          _started and not _double
+          and _cancel_out["restore_settings"] is True
+          and _done_out["restore_settings"] is True
+          and not _cs.active and not _cs2.active
+          and _cs3.finish()["restore_settings"] is False)
+    check("new-settings config keys present + safe_float junk-safe",
+          all(k in _ncfg for k in (
+              "visibility_hotkey", "ready_sound_enabled",
+              "ready_sound_volume", "ready_sound",
+              "hide_when_ui_open", "ui_heuristic_enabled",
+              "ui_panel_threshold",
+              "ui_template_threshold", "check_updates_on_startup",
+              "start_with_windows"))
+          and safe_float("junk", 0.25) == 0.25
+          and safe_float(None, 8.0) == 8.0)
+    check("UI calibrate targets parse, town target gone",
+          parse_calibrate_args(["ui-inventory"]) == ("ui-inventory", None)
+          and "town-template" not in CALIBRATE_TARGETS)
+
+    # --- 1.1.2 debug fixes: winsound flag, stale config, alpha ---
+    class _FakeWinsound:
+        SND_MEMORY = 4
+        # deliberately NO SND_SYNC (real winsound lacks it)
+        def __init__(self):
+            self.calls = []
+        def PlaySound(self, data, flags):
+            self.calls.append((data, flags))
+    _fw = _FakeWinsound()
+    _ok2 = play_ready_sound(_ncfg, _winsound=_fw)
+    if _ready_sound_thread is not None:
+        _ready_sound_thread.join(timeout=5)
+    check("READY sound: SND_MEMORY only, no SND_SYNC needed",
+          _ok2 is True and len(_fw.calls) == 1
+          and _fw.calls[0][1] == _fw.SND_MEMORY
+          and _fw.calls[0][0][:4] == b"RIFF")
+    # Fixture READY/charging with Stephane's default_config values
+    _dcfg_path = BASE_DIR / "defaults" / "default_config.json"
+    if _dcfg_path.exists():
+        _dcfg = load_config(_dcfg_path)
+        _full_fx = classify_eclipse_icon(
+            cv2.imread(str(fixture_path("eclipse_full_glory.png"))), _dcfg)
+        _half_fx = classify_eclipse_icon(
+            cv2.imread(str(fixture_path("eclipse_half_glory.png"))), _dcfg)
+        check("default_config + fixtures: full=READY, half=charging ~50",
+              _dcfg["eclipse_icon_region"]["w"] > 0
+              and _full_fx.state == "ready" and _full_fx.glory_pct >= 99.5
+              and _half_fx.state == "charging"
+              and 42 <= _half_fx.glory_pct <= 58
+              and resolve_eclipse_display(True, _full_fx.state, None)
+              == "active")
+    # Stale shipped placeholder config auto-repair
+    with tempfile.TemporaryDirectory() as _tmp4:
+        _base4 = Path(_tmp4); (_base4 / "defaults").mkdir()
+        (_base4 / "defaults" / "default_config.json").write_text(
+            json.dumps({"eclipse_icon_region":
+                        {"x": 1909, "y": 1358, "w": 62, "h": 62},
+                        "overlay_alpha": 0.65}), encoding="utf-8")
+        _stale_path = _base4 / "config.json"
+        _stale_path.write_text(json.dumps({
+            "buff_region": {"x": 0, "y": 0, "w": 900, "h": 90},
+            "eclipse_icon_region": {"x": 0, "y": 0, "w": 0, "h": 0},
+            "overlay_x": 40, "overlay_y": 40}), encoding="utf-8")
+        _repaired = repair_stale_shipped_config(_stale_path)
+        _after = json.loads(_stale_path.read_text(encoding="utf-8"))
+        check("stale shipped config restored from defaults + backup",
+              _repaired and _after["eclipse_icon_region"]["w"] == 62
+              and (_base4 / "config.pre-restore-backup.json").exists()
+              and not repair_stale_shipped_config(_stale_path))
+    # Alpha re-asserted every sync even when state tuple unchanged
+    class _FakeWin:
+        def __init__(self):
+            self._sync_state = None; self.alpha_calls = []
+        def configure(self, **kw): pass
+        def attributes(self, name, value=None):
+            if name == "-alpha":
+                self.alpha_calls.append(value)
+        def geometry(self, g): pass
+        def deiconify(self): pass
+        def lift(self): pass
+        def withdraw(self): pass
+        def state(self): return "normal"
+    _root_f, _bg_f = _FakeWin(), _FakeWin()
+    for _ in range(5):
+        sync_background_window(_root_f, _bg_f, 200, 80, "#060606",
+                               0.4875, position=(2001, 1150))
+    check("bg alpha re-applied every tick, no drift/dimming",
+          _bg_f.alpha_calls == [0.4875] * 5
+          and abs(overlay_alphas({"overlay_alpha": 0.65,
+                                  "overlay_bg_opacity": 0.75})["bg_alpha"]
+                  - 0.4875) < 1e-9)
+
+    # --- 1.1.3: placeholder repair, startup visible, UI chain ---
+    with tempfile.TemporaryDirectory() as _tmp5:
+        _base5 = Path(_tmp5); (_base5 / "defaults").mkdir()
+        _defs5 = json.loads((BASE_DIR / "defaults"
+                             / "default_config.json").read_text(
+                                 encoding="utf-8"))
+        (_base5 / "defaults" / "default_config.json").write_text(
+            json.dumps(_defs5), encoding="utf-8")
+        # Stephane's evidence config: placeholder-derived + loose box
+        _ev_path = _base5 / "config.json"
+        _ev_path.write_text(json.dumps({
+            "buff_region": {"x": 0, "y": 0, "w": 900, "h": 90},
+            "eclipse_icon_region": {"x": 1904, "y": 1350,
+                                    "w": 72, "h": 77},
+            "overlay_alpha": 0.85, "overlay_bg_opacity": 1.0,
+            "overlay_scale": 1.0, "overlay_width": 0,
+            "overlay_bg_colour": "#101018",
+            "ui_inventory_template": "ui_inventory.png",
+            "ui_inventory_region": {"x": 1800, "y": 100,
+                                    "w": 300, "h": 120},
+            "manual_visibility": False}), encoding="utf-8")
+        _logs5 = []
+        _restored = repair_placeholder_config(_ev_path, log=_logs5.append)
+        _ev = json.loads(_ev_path.read_text(encoding="utf-8"))
+        check("placeholder-derived config restored to calibrated defaults",
+              "eclipse_icon_region" in _restored
+              and _ev["eclipse_icon_region"] == {"x": 1909, "y": 1358,
+                                                 "w": 62, "h": 62}
+              and _ev["overlay_alpha"] == _defs5["overlay_alpha"]
+              and _ev["overlay_bg_opacity"] == _defs5["overlay_bg_opacity"]
+              and _ev["buff_region"] == _defs5["buff_region"]
+              and _ev["ui_inventory_region"]["w"] == 300
+              and (_base5 / "config.pre-restore-backup.json").exists()
+              and any("restoring eclipse_icon_region" in m
+                      for m in _logs5)
+              and repair_placeholder_config(_ev_path) == [])
+        # Legit custom config preserved (own icon/opacity/buff)
+        _legit_path = _base5 / "legit.json"
+        _legit = {"buff_region": {"x": 10, "y": 5, "w": 800, "h": 100},
+                  "eclipse_icon_region": {"x": 100, "y": 900,
+                                          "w": 64, "h": 64},
+                  "overlay_alpha": 0.85, "overlay_bg_opacity": 0.5,
+                  "overlay_scale": 1.2, "overlay_width": 260,
+                  "overlay_bg_colour": "#222233"}
+        _legit_path.write_text(json.dumps(_legit), encoding="utf-8")
+        _legit_restored = repair_placeholder_config(
+            _legit_path, defaults=_base5 / "defaults")
+        _legit_after = json.loads(_legit_path.read_text(encoding="utf-8"))
+        check("legit custom config preserved by repair",
+              _legit_restored == []
+              and all(_legit_after[k] == v for k, v in _legit.items()))
+        # Fresh seed = default_config exactly (icon/alpha/bg)
+        _fresh = Path(_tmp5) / "fresh"; _fresh.mkdir()
+        seed_defaults(base_dir=_fresh, defaults=_base5 / "defaults",
+                      log=lambda m: None)
+        _fresh_cfg = load_config(_fresh / "config.json")
+        check("fresh seed uses default_config exactly",
+              _fresh_cfg["eclipse_icon_region"] == {"x": 1909,
+                                                    "y": 1358,
+                                                    "w": 62, "h": 62}
+              and _fresh_cfg["overlay_alpha"] == _defs5["overlay_alpha"]
+              and _fresh_cfg["overlay_bg_opacity"] == _defs5["overlay_bg_opacity"]
+              and json.loads((_fresh / "config.json").read_text(
+                  encoding="utf-8")) == _defs5)
+        # Restore-defaults preserves UI calibration
+        _restored_cfg = restore_default_settings(
+            _ev_path, defaults=_base5 / "defaults",
+            log=lambda m: None)
+        check("restore defaults preserves UI calibration keys",
+              _restored_cfg["eclipse_icon_region"]["w"] == 62
+              and _restored_cfg["ui_inventory_region"]["w"] == 300)
+    # Startup always visible regardless of saved visibility keys
+    with tempfile.TemporaryDirectory() as _tmp6:
+        _vp = Path(_tmp6) / "config.json"
+        _vp.write_text(json.dumps({"manual_visibility": False,
+                                   "overlay_visible": False,
+                                   "f10_hidden": True}),
+                       encoding="utf-8")
+        _vcfg2 = load_config(_vp)
+        _init = initial_visibility_state(_vcfg2)
+        check("startup visible regardless of config; F10 session-only",
+              "manual_visibility" not in _vcfg2
+              and _init["manual_visibility"] is None
+              and _init["startup_visible"] is True
+              and visibility_decision(False, None, ui_hidden=True,
+                                      startup_visible=True)
+              == (True, "startup-visible")
+              and visibility_decision(False, False,
+                                      startup_visible=True)
+              == (False, "manual-hide"))
+    # Visibility matrix
+    check("visibility matrix: inventory/gameplay/manual/settings",
+          visibility_decision(True, None, ui_hidden=True)
+          == (False, "ui-window-open")
+          and visibility_decision(True, None, ui_hidden=False)
+          == (True, "auto-visible")
+          and visibility_decision(True, True, ui_hidden=True)
+          == (True, "manual-show")
+          and visibility_decision(True, False, settings_open=True,
+                                  ui_hidden=True)
+          == (True, "settings-open")
+          and visibility_decision(False, None)
+          == (False, "poe-not-focused")
+          and next_manual_visibility(None, True) is False
+          and next_manual_visibility(False, False) is None
+          and next_manual_visibility(None, False) is True
+          and next_manual_visibility(True, True) is False)
+    # --- 1.1.4: heuristic opt-in, F10 persistence, matrix ---
+    # Stephane's log: gameplay ui_score 0.946-0.991, inventory
+    # template 0.05-0.12 closed -> must stay VISIBLE by default.
+    check("1.1.4 gameplay ui_score .98 + template .1 = visible",
+          ui_window_open(_ncfg, 0.98, {"inventory": 0.10})
+          == (False, "none")
+          and ui_window_open(_ncfg, 0.991, {"inventory": None,
+                                            "stash": None})
+          == (False, "none")
+          and visibility_decision(True, None, ui_hidden=False)
+          == (True, "auto-visible"))
+    check("1.1.4 inventory template .9 = hidden",
+          ui_window_open(_ncfg, 0.10, {"inventory": 0.90})
+          == (True, "template:inventory")
+          and ui_window_open(_ncfg, 0.98, {"inventory": 0.85})[0])
+    _hcfg = dict(_ncfg, ui_heuristic_enabled=True)
+    check("1.1.4 heuristic enabled + high score = hidden",
+          ui_window_open(_hcfg, 0.98, {"inventory": 0.10})
+          == (True, "heuristic")
+          and ui_window_open(_hcfg, 0.50, {"inventory": 0.10})
+          == (False, "none")
+          and ui_heuristic_enabled({}) is False
+          and ui_heuristic_enabled(
+              {"ui_heuristic_enabled": "yes"}) is False)
+    # Migration: old config hide_when_ui_open=true, no heuristic
+    # key -> auto-hide stays, heuristic OFF; explicit True kept.
+    with tempfile.TemporaryDirectory() as _tmp8:
+        _mp = Path(_tmp8) / "config.json"
+        _mp.write_text(json.dumps({"hide_when_ui_open": True}),
+                       encoding="utf-8")
+        _mcfg = load_config(_mp)
+        _mp.write_text(json.dumps(
+            {"hide_when_ui_open": True,
+             "ui_heuristic_enabled": True}), encoding="utf-8")
+        _mcfg2 = load_config(_mp)
+        check("1.1.4 migration: old config heuristic off, opt-in kept",
+              _mcfg["hide_when_ui_open"] is True
+              and _mcfg["ui_heuristic_enabled"] is False
+              and _mcfg2["ui_heuristic_enabled"] is True)
+    # F10 force-show persists across focus changes: tick source
+    # must not clear manual on PoE focus; cycle reaches auto.
+    import inspect as _insp2
+    _tick_src = _insp2.getsource(run_overlay)
+    _cycle = [None]
+    _vis = False  # auto-hidden (UI open)
+    for _ in range(3):
+        _cycle.append(next_manual_visibility(_cycle[-1], _vis))
+        _vis = visibility_decision(True, _cycle[-1],
+                                   ui_hidden=True)[0]
+    check("1.1.4 F10 force-show persists, cycle auto/show/hide/auto",
+          "manual force-show cleared" not in _tick_src
+          and _cycle == [None, True, False, None]
+          and visibility_decision(True, True, ui_hidden=True)
+          == (True, "manual-show")
+          and next_manual_visibility(None, True) is False)
+    # UI template chain: save -> reload -> match -> hidden, all 7
+    with tempfile.TemporaryDirectory() as _tmp7:
+        _base7 = Path(_tmp7)
+        _rng7 = np.random.default_rng(11)
+        _frame7 = _rng7.integers(0, 255, (720, 1280, 3),
+                                 dtype=np.uint8)
+        _cfg7 = load_config(Path("/nonexistent-config.json"))
+        _headers = {}
+        for _i, _name in enumerate(UI_TEMPLATE_NAMES):
+            _hdr = _rng7.integers(0, 255, (36, 180, 3),
+                                  dtype=np.uint8)
+            _headers[_name] = _hdr
+            _x, _y = 900, 30 + _i * 90
+            _frame7[_y:_y + 36, _x:_x + 180] = _hdr
+            # Simulate calibration save: template file + region key
+            cv2.imwrite(str(_base7 / f"ui_{_name}.png"), _hdr)
+            _cfg7[f"ui_{_name}_region"] = expanded_search_region(
+                {"x": _x, "y": _y, "w": 180, "h": 36}, 24,
+                screen_w=1280, screen_h=720)
+        _cfg7_path = _base7 / "config.json"
+        save_config(_cfg7, _cfg7_path)
+        _cfg7r = load_config(_cfg7_path)
+        _tpls7 = load_ui_templates(_cfg7r, base_dir=_base7,
+                                   log=lambda m: None)
+        _scores7 = ui_template_scores(_frame7, _tpls7, _cfg7r)
+        _tracker7 = UiHideTracker()
+        _tracker7.update(max(_scores7.values()) >= 0.85, 2)
+        _hidden7 = _tracker7.update(max(_scores7.values()) >= 0.85, 2)
+        _status7 = ui_template_status(_cfg7r, _base7)
+        check("UI templates save->reload->match->hidden (all 7)",
+              all(v is not None and v >= 0.85
+                  for v in _scores7.values())
+              and _hidden7 is True
+              and all(_status7[n]["calibrated"]
+                      for n in UI_TEMPLATE_NAMES)
+              and visibility_decision(True, None, ui_hidden=_hidden7)
+              == (False, "ui-window-open"))
+        check("1.1.8 settings font scaling clamps",
+              settings_font_sizes(840, 880)["base"] == 12
+              and settings_font_sizes(1680, 1760)["base"] == 20
+              and settings_font_sizes(1680, 1760)["heading"] == 24
+              and settings_font_sizes(300, 300)["base"] == 10
+              and settings_font_scale(840, 1760) == 1.0
+              and settings_font_scale("x", None) == 1.0)
+        check("1.1.8 settings tabs order",
+              SETTINGS_SECTIONS == ("Display", "Eclipse", "Shades",
+                                    "Auto-hide", "Calibration",
+                                    "General")
+              and len(UI_TEMPLATE_NAMES) == 7)
+        check("1.1.7 character/last_bastion/hire_units targets+defaults",
+              UI_TEMPLATE_NAMES[-3:] == ("character", "last_bastion",
+                                         "hire_units")
+              and CALIBRATE_TARGETS["ui-character"]
+              == ("ui_character_region", "ui_character_template")
+              and CALIBRATE_TARGETS["ui-last-bastion"]
+              == ("ui_last_bastion_region", "ui_last_bastion_template")
+              and CALIBRATE_TARGETS["ui-hire-units"]
+              == ("ui_hire_units_region", "ui_hire_units_template")
+              and all(_cfg7r[f"ui_{n}_template"] == f"ui_{n}.png"
+                      and _status7[n]["calibrated"]
+                      for n in UI_TEMPLATE_NAMES[-3:]))
+        # Region lost: full-frame fallback still matches
+        _cfg7r["ui_inventory_region"] = {"x": 0, "y": 0, "w": 0, "h": 0}
+        check("UI template region lost -> full-frame fallback match",
+              ui_template_scores(_frame7, _tpls7, _cfg7r)
+              ["inventory"] >= 0.85)
+    # Wrong-size Eclipse crop: full rescued, half not inflated
+    _full_img = cv2.imread(str(fixture_path("eclipse_full_glory.png")))
+    _half_img = cv2.imread(str(fixture_path("eclipse_half_glory.png")))
+    def _wrong_crop(_img):
+        _icon = cv2.resize(_img, (62, 62))
+        _canvas = np.full((77, 72, 3), 20, dtype=np.uint8)
+        _canvas[8:70, 5:67] = _icon
+        return _canvas
+    check("Eclipse wrong 72x77 crop: full READY, half charging",
+          classify_eclipse_icon(_wrong_crop(_full_img), _dcfg).state
+          == "ready"
+          and classify_eclipse_icon(_wrong_crop(_half_img), _dcfg).state
+          == "charging"
+          and classify_eclipse_icon(_half_img, _dcfg).glory_pct < 60)
+
+    # --- 1.1.5: speed (auto-hide latency + Shade fps) ---
+    _scfg = load_config(Path("/nonexistent-config.json"))
+    check("1.1.5 speed defaults: 20fps, ui check 0.06s, hide-on-1st",
+          capture_fps(_scfg) == 20 and tick_interval_ms(_scfg) == 50
+          and ui_check_interval(_scfg) == 0.06
+          and ui_hide_confirm_reads(_scfg) == 1
+          and ui_confirm_reads(_scfg) == 2
+          and capture_fps({"capture_fps": 99}) == 30
+          and capture_fps({"capture_fps": 1}) == 5
+          and ui_check_interval({"ui_check_interval_seconds": 0})
+          == 0.03)
+    # Latency budget: worst hide = one ui interval + one tick;
+    # Shade change = confirm reads at capture fps. Was ~750ms+.
+    check("1.1.5 latency budget: hide <=110ms, shade <=100ms",
+          ui_check_interval(_scfg) * 1000 + tick_interval_ms(_scfg)
+          <= 110
+          and _scfg["shade_confirm_reads"] / capture_fps(_scfg)
+          <= 0.10)
+    _trk = UiHideTracker()
+    _h1 = _trk.update(True, 2, hide_confirm_reads=1)
+    _s1 = _trk.update(False, 2, hide_confirm_reads=1)
+    _s2 = _trk.update(False, 2, hide_confirm_reads=1)
+    check("1.1.5 tracker: hide first read, show after 2 closed",
+          _h1 is True and _s1 is True and _s2 is False)
+    with tempfile.TemporaryDirectory() as _tmp9:
+        _sp = Path(_tmp9) / "config.json"
+        _sp.write_text(json.dumps(
+            {"capture_fps": 8, "ui_check_interval_seconds": 0.25}),
+            encoding="utf-8")
+        _mig = load_config(_sp)
+        _sp.write_text(json.dumps(
+            {"capture_fps": 12, "ui_check_interval_seconds": 0.10}),
+            encoding="utf-8")
+        _keep = load_config(_sp)
+        check("1.1.5 migration: old speed defaults upgraded, tuned kept",
+              _mig["capture_fps"] == 20
+              and _mig["ui_check_interval_seconds"] == 0.06
+              and _keep["capture_fps"] == 12
+              and _keep["ui_check_interval_seconds"] == 0.10)
+        # ROI-only UI scoring: fake grabber must see only the
+        # small search regions, never a full frame; early exit.
+        _rng9 = np.random.default_rng(5)
+        _hdr9 = _rng9.integers(0, 255, (36, 180, 3), dtype=np.uint8)
+        _roi_frame = _rng9.integers(0, 255, (84, 228, 3),
+                                    dtype=np.uint8)
+        _roi_frame[24:60, 24:204] = _hdr9
+        _cfg9 = dict(_scfg)
+        _cfg9["ui_inventory_region"] = {"x": 876, "y": 36,
+                                        "w": 228, "h": 84}
+        _tpls9 = {"ui_inventory": _hdr9, "ui_stash": _hdr9,
+                  "ui_tree": None, "ui_map": None}
+        _cfg9["ui_stash_region"] = {"x": 0, "y": 0, "w": 228,
+                                    "h": 84}
+        _grabs = []
+        def _fake_grab(region):
+            _grabs.append(dict(region))
+            return _roi_frame
+        _roi_scores = ui_template_scores_roi(_fake_grab, _tpls9,
+                                             _cfg9)
+        check("1.1.5 UI ROI grab: small regions only, early exit",
+              _roi_scores["inventory"] >= 0.85
+              and _roi_scores["stash"] is None
+              and len(_grabs) == 1
+              and _grabs[0]["w"] == 228
+              and ui_needs_full_frame(_cfg9, _tpls9) is False
+              and ui_needs_full_frame(
+                  dict(_cfg9, ui_heuristic_enabled=True),
+                  _tpls9) is True
+              and ui_needs_full_frame(
+                  dict(_cfg9, ui_inventory_region={
+                      "x": 0, "y": 0, "w": 0, "h": 0}),
+                  _tpls9) is True)
+        # Digit templates cached (same objects, no disk re-read).
+        _ddir = Path(_tmp9) / "digits"; _ddir.mkdir()
+        cv2.imwrite(str(_ddir / "3.png"),
+                    _rng9.integers(0, 255, (14, 8, 3),
+                                   dtype=np.uint8))
+        _d1 = load_digit_templates(_ddir)
+        _d2 = load_digit_templates(_ddir)
+        check("1.1.5 digit templates cached by mtime",
+              _d1 is _d2 and "3" in _d1)
+    # Grayscale buff match still finds icon / rejects absent.
+    _rng10 = np.random.default_rng(9)
+    _buff10 = _rng10.integers(0, 255, (164, 1017, 3), dtype=np.uint8)
+    _icon10 = _rng10.integers(0, 255, (66, 68, 3), dtype=np.uint8)
+    _buff10[8:74, 392:460] = _icon10
+    _m10 = find_template(_buff10, _icon10, 0.80)
+    check("1.1.5 grayscale find_template finds/rejects correctly",
+          _m10 is not None and (_m10.x, _m10.y) == (392, 8)
+          and _gray_template(_icon10) is _gray_template(_icon10))
+
     if failures:
         print(f"Self-test FAILED: {failures}")
         return 1
@@ -5167,14 +8830,14 @@ def parse_calibrate_args(parts):
     if not parts:
         raise ValueError("--calibrate needs a target")
     if parts[0] == "digit":
-        if len(parts) != 2 or parts[1] not in list("0123456789"):
-            raise ValueError("digit calibration: --calibrate digit <0-9> "
+        if len(parts) != 2 or parts[1] not in list("1234567"):
+            raise ValueError("digit calibration: --calibrate digit <1-7> "
                              "(e.g. --calibrate digit 7 with 7 Shades up)")
         return "digit", parts[1]
     if len(parts) != 1 or parts[0] not in CALIBRATE_TARGETS:
         raise ValueError("--calibrate target must be one of: "
                          + ", ".join(sorted(CALIBRATE_TARGETS))
-                         + ", or 'digit <0-9>'")
+                         + ", or 'digit <1-7>'")
     return parts[0], None
 
 
@@ -5213,7 +8876,7 @@ def main(argv=None) -> int:
                         help="save screenshot.png of the primary monitor")
     parser.add_argument("--calibrate", nargs="+", metavar="TARGET",
                         help="drag a box on a frozen screenshot to calibrate; "
-                             "digit calibration: --calibrate digit <0-9>")
+                             "digit calibration: --calibrate digit <1-7>")
     parser.add_argument("--debug", action="store_true",
                         help="save crops to debug/ and print OCR/Eclipse values")
     parser.add_argument("--tray-test", action="store_true",
@@ -5234,6 +8897,7 @@ def main(argv=None) -> int:
     # First run: seed config/templates/digits from bundled defaults/
     # (author's calibration). Never overwrites existing user files.
     seed_defaults()
+    repair_placeholder_config()
     if args.screenshot:
         take_screenshot()
         return 0
