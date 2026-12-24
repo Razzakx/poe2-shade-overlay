@@ -1,5 +1,14 @@
 # PoE 2 Shade + Eclipse Overlay (prototype)
 
+## v1.2.3 (2026-12-24): trimmed sound list + Eclipse END sound
+READY and Eclipse END alerts share the same 12 sounds: Void Implosion,
+Shadow Whisper, Soul Release, Eclipse Shadow Surge, Blade Unsheathe and
+Shadow Dissipate, each also reversed with a " (2)" suffix. Stephane's
+settings are the defaults for everyone (READY = Shadow Whisper (2),
+END = Shadow Dissipate, both volume 0.2): first run seeds his config,
+templates and digits; upgrading never overwrites existing settings.
+Download `PoE2ShadeOverlay-Setup-1.2.3.exe` from GitHub Releases.
+
 ## Download & run — NO Python needed
 
 **Just want to use the overlay? Do NOT install Python.**
@@ -729,7 +738,7 @@ digits).
   match scores may dip — lower `eclipse_active_match_threshold` if ACTIVE
   drops out, raise it if it false-triggers on other buffs.
 
-## v1.2.1 (2026-12-24): release — Stephane's settings are the defaults
+## v1.2.2 (2026-12-24): release — Stephane's settings are the defaults
 
 First release build. Stephane confirmed everything works in game.
 His current settings/calibration (colours, per-Shade colours +
@@ -738,8 +747,8 @@ regions, all seven auto-hide templates + regions, digit templates
 1-7) are baked into `defaults/` and seed automatically on first
 run for everyone who downloads it. Existing `config.json`/
 templates are never overwritten on upgrade. Maintainer release:
-commit, then tag `v1.2.1` and push the tag — GitHub Actions builds
-`PoE2ShadeOverlay.exe` + `PoE2ShadeOverlay-Setup-1.2.1.exe` and
+commit, then tag `v1.2.2` and push the tag — GitHub Actions builds
+`PoE2ShadeOverlay.exe` + `PoE2ShadeOverlay-Setup-1.2.2.exe` and
 attaches both to the GitHub Release. Users download the Setup exe
 from Releases; no Python needed (Tesseract only).
 

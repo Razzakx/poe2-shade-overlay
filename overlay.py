@@ -199,8 +199,8 @@ def seed_defaults(base_dir=None, defaults=None, log=print) -> list:
 # Bump on every shipped fix; printed at startup so it's obvious whether
 # the newest overlay.py is actually the one running (2026-12-23: a stale
 # copy kept producing the old 38x22 truncated number crop).
-APP_VERSION = "1.2.1"
-OVERLAY_VERSION = "1.2.1 (2026-12-24)"
+APP_VERSION = "1.2.3"
+OVERLAY_VERSION = "1.2.3 (2026-12-24)"
 # Settings window tabs, in display order (1.1.8 tidy-up).
 SETTINGS_SECTIONS = ("Display", "Eclipse", "Shades", "Auto-hide",
                      "Calibration", "General")
@@ -422,10 +422,16 @@ DEFAULT_CONFIG = {
     # only on transition INTO ready, with cooldown. Default ON.
     "ready_sound_enabled": True,
     "ready_sound_volume": 0.5,       # 0..1
-    "ready_sound": "chime",  # chime|ding|low|whoosh|shadow_whisper|
-    # blade_unsheathe|deep_gong|power_up|void_implosion|
-    # eclipse_shadow_surge
+    "ready_sound": "shadow_whisper",  # 1.2.3: six sounds, each
+    # also reversed with a _2 suffix (see READY_SOUND_LABELS)
     "ready_sound_cooldown_seconds": 2.0,
+    # Eclipse END sound cue: same 12 choices as READY (1.2.3),
+    # own toggle/volume, fires once when Eclipse ACTIVE ends
+    # (-> charging/ready), with cooldown. Default Soul Release.
+    "eclipse_end_sound_enabled": True,
+    "eclipse_end_sound_volume": 0.35,  # 0..1
+    "eclipse_end_sound": "soul_release",
+    "eclipse_end_sound_cooldown_seconds": 2.0,
     # Hide while a large game UI window is open (inventory, stash,
     # passive tree, atlas/map, character, vendor, settings).
     # 1.1.4: calibrated templates are the ONLY default trigger.
@@ -660,6 +666,54 @@ def repair_stale_shipped_config(path: Path = CONFIG_PATH,
     return bool(repair_placeholder_config(path, defaults=defaults))
 
 
+def repair_ui_calibration(path: Path = CONFIG_PATH, defaults=None,
+                          log=print) -> list:
+    """1.2.2: fill zero/missing UI auto-hide regions from defaults.
+
+    An install folder carried over from an older release can hold a
+    config.json with ui_*_region = 0x0 (never calibrated then).
+    Seeding never overwrites config, so the shipped templates had
+    no search region and auto-hide silently never fired. Only
+    zero/missing regions are filled; real calibrations untouched.
+    """
+    try:
+        if not path.exists():
+            return []
+        user = json.loads(path.read_text(encoding="utf-8"))
+        src_dir = (Path(defaults) if defaults is not None
+                   else defaults_dir(path.parent))
+        src = src_dir / "default_config.json"
+        if not src.is_file():
+            return []
+        calibrated = json.loads(src.read_text(encoding="utf-8"))
+        filled = []
+        for name in ("inventory", "stash", "tree", "map", "character",
+                     "last_bastion", "hire_units"):
+            key = f"ui_{name}_region"
+            region = user.get(key) or {}
+            try:
+                ok = int(region.get("w", 0)) > 0 and int(region.get("h", 0)) > 0
+            except (TypeError, ValueError, AttributeError):
+                ok = False
+            if not ok and calibrated.get(key):
+                user[key] = calibrated[key]
+                user[f"ui_{name}_template"] = calibrated.get(
+                    f"ui_{name}_template", f"ui_{name}.png")
+                filled.append(key)
+        if filled:
+            if user.get("hide_when_ui_open") is None:
+                user["hide_when_ui_open"] = True
+            backup = path.parent / "config.pre-ui-repair-backup.json"
+            shutil.copyfile(path, backup)
+            path.write_text(json.dumps(user, indent=2), encoding="utf-8")
+            log(f"[info] auto-hide calibration repaired from defaults: "
+                f"{filled} (backup {backup.name})")
+        return filled
+    except Exception as exc:
+        log(f"[warn] UI calibration repair skipped: {exc}")
+        return []
+
+
 def restore_default_settings(path: Path = CONFIG_PATH,
                              defaults=None, log=print) -> dict:
     """Force-restore Stephane's defaults (Settings button).
@@ -812,6 +866,10 @@ def load_config(path: Path = CONFIG_PATH) -> dict:
             "ui_check_interval_seconds"]
         print("[info] ui_check_interval_seconds 0.25 (old "
               "default) -> 0.06 (1.1.5 faster auto-hide)")
+    # 1.2.3: sound list trimmed to six sounds + reversed (2)
+    # versions; migrate removed choices to the new defaults.
+    cfg["ready_sound"] = ready_sound_name(cfg)
+    cfg["eclipse_end_sound"] = eclipse_end_sound_name(cfg)
     return cfg
 
 
@@ -1500,37 +1558,72 @@ class ReadyTransitionTracker:
         return fired
 
 
-READY_SOUNDS = {  # name -> [(freq Hz, seconds), ...]
-    "chime": [(880, 0.12), (1318, 0.20)],
-    "ding": [(1568, 0.28)],
-    "low": [(440, 0.14), (660, 0.20)],
-    # Synthesized in code below (deterministic, no WAV files shipped),
-    # matching the auditioned samples 1-4 in ready-sounds/:
-    "whoosh": [],           # filtered-noise sweep
-    "shadow_whisper": [],   # 0.9s dark breathy swell
-    "blade_unsheathe": [],  # 0.6s metallic shing
-    "deep_gong": [],        # 1.0s low inharmonic gong
-    "power_up": [],         # 0.7s rising charge-up tone
-    # 1.1.15: auditioned ready-sounds3 #6/#8, deeper PoE theme:
-    "void_implosion": [],       # 1.3s suck-in, then sub burst
-    "eclipse_shadow_surge": [], # 1.5s dark surge into low minor hit
-}
+@dataclass
+class EclipseEndTransitionTracker:
+    """Fire the Eclipse END sound once when ACTIVE ends.
 
-# Settings dropdown: config value -> label shown (order = menu order).
-READY_SOUND_LABELS = {
-    "chime": "Chime", "ding": "Ding", "low": "Low",
-    "whoosh": "Whoosh", "shadow_whisper": "Shadow Whisper",
-    "blade_unsheathe": "Blade Unsheathe", "deep_gong": "Deep Gong",
-    "power_up": "Power-Up", "void_implosion": "Void Implosion",
-    "eclipse_shadow_surge": "Eclipse Shadow Surge",
-}
+    Only ACTIVE -> charging/ready counts (Eclipse actually ended).
+    ACTIVE -> unknown does not fire (detection loss, not an end),
+    and charging/ready without a preceding ACTIVE never fires.
+    Cooldown suppresses flicker re-fires.
+    """
+    was_active: bool = False
+    last_fired: float = -1e9
+
+    def update(self, display, now: float, cfg: dict) -> bool:
+        fired = False
+        if (self.was_active and display in ("charging", "ready")
+                and cfg.get("eclipse_end_sound_enabled", True)):
+            try:
+                cooldown = max(0.0, float(cfg.get(
+                    "eclipse_end_sound_cooldown_seconds", 2.0)))
+            except (TypeError, ValueError):
+                cooldown = 2.0
+            if now - self.last_fired >= cooldown:
+                fired = True
+                self.last_fired = now
+        self.was_active = display == "active"
+        return fired
+
+
+# 1.2.3: only these six sounds remain, each also reversed.
+# Reversed keys carry a _2 suffix and labels a " (2)" suffix.
+_BASE_SOUNDS = [
+    ("void_implosion", "Void Implosion"),          # 1.3s
+    ("shadow_whisper", "Shadow Whisper"),          # 0.9s
+    ("soul_release", "Soul Release"),              # 1.3s
+    ("eclipse_shadow_surge", "Eclipse Shadow Surge"),  # 1.5s
+    ("blade_unsheathe", "Blade Unsheathe"),        # 0.6s
+    ("shadow_dissipate", "Shadow Dissipate"),      # 1.2s
+]
+READY_SOUNDS = {}
+for _k, _label in _BASE_SOUNDS:
+    READY_SOUNDS[_k] = []        # synthesized in code below
+    READY_SOUNDS[_k + "_2"] = []  # reversed samples of the above
+
+# Settings dropdowns: config value -> label (order = menu order).
+# The same 12 options serve READY and Eclipse END alerts.
+READY_SOUND_LABELS = {}
+for _k, _label in _BASE_SOUNDS:
+    READY_SOUND_LABELS[_k] = _label
+    READY_SOUND_LABELS[_k + "_2"] = _label + " (2)"
+ECLIPSE_END_SOUND_LABELS = dict(READY_SOUND_LABELS)
+
+
+def _sound_name(cfg: dict, key: str, fallback: str) -> str:
+    # Accept labels too ("Shadow Whisper" / "power-up" -> config key).
+    name = (str(cfg.get(key, fallback)).strip().lower()
+            .replace(" ", "_").replace("-", "_")
+            .replace("(", "").replace(")", ""))
+    return name if name in READY_SOUNDS else fallback
 
 
 def ready_sound_name(cfg: dict) -> str:
-    # Accept labels too ("Shadow Whisper" / "power-up" -> config key).
-    name = (str(cfg.get("ready_sound", "chime")).strip().lower()
-            .replace(" ", "_").replace("-", "_"))
-    return name if name in READY_SOUNDS else "chime"
+    return _sound_name(cfg, "ready_sound", "shadow_whisper")
+
+
+def eclipse_end_sound_name(cfg: dict) -> str:
+    return _sound_name(cfg, "eclipse_end_sound", "soul_release")
 
 
 def _synth_ready_samples(name: str, sample_rate: int):
@@ -1540,21 +1633,9 @@ def _synth_ready_samples(name: str, sample_rate: int):
     external files. Caller peak-normalises and applies volume."""
     import math
     import random
-    if name == "whoosh":
-        rng = random.Random(20261224)
-        dur, n = 0.45, int(sample_rate * 0.45)
-        lp = hp_avg = 0.0
-        raw = []
-        for i in range(n):
-            t = i / max(1, n - 1)
-            sweep = math.sin(math.pi * t) ** 1.5
-            cutoff = 400 + 2800 * sweep
-            alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
-            lp += alpha * (rng.uniform(-1, 1) - lp)
-            hp_avg += 0.002 * (lp - hp_avg)
-            env = math.sin(math.pi * t) ** 2
-            raw.append(env * (lp - hp_avg))
-        return raw
+    if name.endswith("_2"):
+        base = _synth_ready_samples(name[:-2], sample_rate)
+        return list(reversed(base)) if base is not None else None
     if name == "shadow_whisper":
         # Dark breathy swell: noise through a low, slowly opening
         # lowpass (300 -> 1300 -> 350 Hz), slow attack, long tail,
@@ -1601,39 +1682,6 @@ def _synth_ready_samples(name: str, sample_rate: int):
                 ring += gains[k] * math.sin(phases[k]) * math.exp(
                     -(5 + 3 * k) * sec)
             raw.append(1.3 * scrape + ring)
-        return raw
-    if name == "deep_gong":
-        # Low gong/bell: inharmonic partial stack over a 98 Hz
-        # fundamental, soft mallet attack, long exponential decay.
-        dur, n = 1.0, int(sample_rate * 1.0)
-        partials = [(98.0, 1.0, 2.2), (147.0, 0.62, 2.8),
-                    (196.0, 0.5, 3.4), (261.0, 0.34, 4.2),
-                    (343.0, 0.24, 5.2), (466.0, 0.15, 6.5),
-                    (612.0, 0.08, 8.0)]
-        raw = []
-        for i in range(n):
-            sec = i / sample_rate
-            attack = min(1.0, sec / 0.012)
-            v = 0.0
-            for freq, gain, decay in partials:
-                v += gain * math.sin(2 * math.pi * freq * sec) * math.exp(
-                    -decay * sec)
-            raw.append(attack * v)
-        return raw
-    if name == "power_up":
-        # Classic charge-up: pitch sweeps exponentially 220 -> 880 Hz
-        # (two octaves) with a little harmonic bite, swelling in.
-        dur, n = 0.7, int(sample_rate * 0.7)
-        phase = 0.0
-        raw = []
-        for i in range(n):
-            t = i / max(1, n - 1)
-            freq = 220.0 * (4.0 ** t)
-            phase += 2 * math.pi * freq / sample_rate
-            env = (0.25 + 0.75 * t) * min(1.0, (1 - t) / 0.08 + 0.15)
-            raw.append(env * (math.sin(phase)
-                              + 0.35 * math.sin(2 * phase)
-                              + 0.12 * math.sin(3 * phase)))
         return raw
     if name == "void_implosion":
         # Sample 6: quiet inward suck (pitch + noise cutoff fall,
@@ -1698,10 +1746,49 @@ def _synth_ready_samples(name: str, sample_rate: int):
                         math.exp(-(3.2 + 0.9 * k) * t)
                 raw.append(v)
         return raw
+    if name == "shadow_dissipate":
+        # End sample 2: breathy noise through a closing lowpass
+        # (1400 -> 180 Hz) over a sub falling 83 -> 57 Hz, 1.2s.
+        rng = random.Random(20261229)
+        dur, n = 1.2, int(sample_rate * 1.2)
+        lp = hp_avg = phase = 0.0
+        raw = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            cutoff = 1400.0 * (0.13 ** t) + 60
+            alpha = 1 - math.exp(-2 * math.pi * cutoff / sample_rate)
+            lp += alpha * (rng.uniform(-1, 1) - lp)
+            hp_avg += 0.0015 * (lp - hp_avg)
+            freq = 83.0 * (0.69 ** t)
+            phase += 2 * math.pi * freq / sample_rate
+            env = min(1.0, t / 0.08) * (1.0 - t) ** 1.2
+            raw.append(env * (1.7 * (lp - hp_avg)
+                              + 0.55 * math.sin(phase)))
+        return raw
+    if name == "soul_release":
+        # End sample 5: ghostly high tones (392/523/659 Hz)
+        # gliding down ~28% and fading, quiet sub underneath, 1.3s.
+        dur, n = 1.3, int(sample_rate * 1.3)
+        bases = [392.0, 523.3, 659.3, 104.0]
+        gains = [0.65, 0.85, 0.5, 0.45]
+        phases = [0.0] * len(bases)
+        raw = []
+        for i in range(n):
+            t = i / max(1, n - 1)
+            glide = 1.0 - 0.28 * t
+            env = min(1.0, t / 0.07) * (1.0 - t) ** 1.25
+            v = 0.0
+            for k in range(len(bases)):
+                phases[k] += 2 * math.pi * bases[k] * glide / sample_rate
+                trem = 1.0 + 0.18 * math.sin(
+                    2 * math.pi * 5.5 * i / sample_rate + k)
+                v += gains[k] * trem * math.sin(phases[k])
+            raw.append(env * v)
+        return raw
     return None
 
 
-def make_tone_wav_bytes(sound: str = "chime", volume: float = 0.5,
+def make_tone_wav_bytes(sound: str = "shadow_whisper", volume: float = 0.5,
                         sample_rate: int = 22050) -> bytes:
     """Generated 16-bit mono WAV (no external files); volume 0..1."""
     import io
@@ -1717,13 +1804,6 @@ def make_tone_wav_bytes(sound: str = "chime", volume: float = 0.5,
         for v in _raw:
             frames += struct.pack(
                 "<h", int(32767 * vol * 0.9 * v / peak))
-    for freq, dur in READY_SOUNDS.get(_name, READY_SOUNDS["chime"]):
-        n = int(sample_rate * dur)
-        for i in range(n):
-            env = 1.0 - i / max(1, n)          # decay envelope
-            sample = int(32767 * vol * env *
-                         math.sin(2 * math.pi * freq * i / sample_rate))
-            frames += struct.pack("<h", sample)
     buf = io.BytesIO()
     with wave.open(buf, "wb") as wav:
         wav.setnchannels(1); wav.setsampwidth(2)
@@ -1754,22 +1834,38 @@ def _ready_sound_bytes(name, volume):
     return data
 
 
-def prewarm_ready_sound(cfg: dict) -> None:
-    """Synthesize the configured READY sound off-thread, ahead of
-    need (startup + Settings sound change), so the transition
-    tick never pays synthesis cost."""
-    name = ready_sound_name(cfg)
-    volume = clamp01(cfg.get("ready_sound_volume", 0.5), 0.5)
+def _prewarm_sound(name, volume, label) -> None:
+    """Synthesize a configured sound off-thread, ahead of need
+    (startup + Settings sound change), so the transition tick
+    never pays synthesis cost."""
     def _warm():
         try:
             _ready_sound_bytes(name, volume)
-            print(f"[info] READY sound pre-synthesized: {name}")
+            print(f"[info] {label} sound pre-synthesized: {name}")
         except Exception as exc:
-            print(f"[warn] READY sound prewarm failed: {exc}")
+            print(f"[warn] {label} sound prewarm failed: {exc}")
     threading.Thread(target=_warm, daemon=True).start()
 
 
-def play_ready_sound(cfg: dict, _player=None, _winsound=None) -> bool:
+def prewarm_ready_sound(cfg: dict) -> None:
+    _prewarm_sound(ready_sound_name(cfg),
+                   clamp01(cfg.get("ready_sound_volume", 0.5), 0.5),
+                   "READY")
+
+
+def prewarm_eclipse_end_sound(cfg: dict) -> None:
+    _prewarm_sound(eclipse_end_sound_name(cfg),
+                   clamp01(cfg.get("eclipse_end_sound_volume", 0.35),
+                           0.35),
+                   "Eclipse END")
+
+
+_eclipse_end_sound_thread = None
+_sound_play_lock = threading.Lock()
+
+
+def _play_sound(name, volume, label, thread_attr,
+                _player=None, _winsound=None) -> bool:
     """Play generated tone via winsound (Windows); False elsewhere.
 
     BUG FIXED 1.1.1/1.1.2: SND_MEMORY|SND_ASYNC returned immediately
@@ -1779,14 +1875,13 @@ def play_ready_sound(cfg: dict, _player=None, _winsound=None) -> bool:
     referencing it raised AttributeError in 1.1.1) on a daemon
     thread: the closure keeps bytes alive, Tk tick never blocks.
     _player(data)->None / _winsound injectable for self-tests.
+    Playback is serialized so READY and Eclipse END never overlap.
     """
-    name = ready_sound_name(cfg)
-    volume = clamp01(cfg.get("ready_sound_volume", 0.5), 0.5)
-    print(f"[info] READY sound: playing {name} volume={volume:.2f}")
+    print(f"[info] {label} sound: playing {name} volume={volume:.2f}")
     if volume <= 0.0:
-        print("[warn] READY sound volume is 0 - raise the slider")
+        print(f"[warn] {label} sound volume is 0 - raise the slider")
     if _player is None and _winsound is None and sys.platform != "win32":
-        print("[warn] READY sound: winsound is Windows-only, skipped")
+        print(f"[warn] {label} sound: winsound is Windows-only, skipped")
         return False
     try:
         def _play():
@@ -1794,26 +1889,44 @@ def play_ready_sound(cfg: dict, _player=None, _winsound=None) -> bool:
                 # Synthesis (if not prewarmed/cached) happens HERE,
                 # on the worker thread - never on the Tk thread.
                 data = _ready_sound_bytes(name, volume)
-                if _player is not None:
-                    _player(data)
-                else:
-                    ws = _winsound
-                    if ws is None:
-                        import winsound as ws
-                    # SND_MEMORY only: synchronous by default.
-                    # winsound has no SND_SYNC attribute.
-                    ws.PlaySound(data, ws.SND_MEMORY)
-                print("[info] READY sound: finished OK")
+                with _sound_play_lock:
+                    if _player is not None:
+                        _player(data)
+                    else:
+                        ws = _winsound
+                        if ws is None:
+                            import winsound as ws
+                        # SND_MEMORY only: synchronous by default.
+                        # winsound has no SND_SYNC attribute.
+                        ws.PlaySound(data, ws.SND_MEMORY)
+                print(f"[info] {label} sound: finished OK")
             except Exception as exc:
-                print(f"[warn] READY sound failed: {exc}")
+                print(f"[warn] {label} sound failed: {exc}")
 
-        global _ready_sound_thread
-        _ready_sound_thread = threading.Thread(target=_play, daemon=True)
-        _ready_sound_thread.start()
+        thread = threading.Thread(target=_play, daemon=True)
+        globals()[thread_attr] = thread
+        thread.start()
         return True
     except Exception as exc:
-        print(f"[warn] READY sound failed: {exc}")
+        print(f"[warn] {label} sound failed: {exc}")
         return False
+
+
+def play_ready_sound(cfg: dict, _player=None, _winsound=None) -> bool:
+    return _play_sound(
+        ready_sound_name(cfg),
+        clamp01(cfg.get("ready_sound_volume", 0.5), 0.5),
+        "READY", "_ready_sound_thread",
+        _player=_player, _winsound=_winsound)
+
+
+def play_eclipse_end_sound(cfg: dict, _player=None,
+                           _winsound=None) -> bool:
+    return _play_sound(
+        eclipse_end_sound_name(cfg),
+        clamp01(cfg.get("eclipse_end_sound_volume", 0.35), 0.35),
+        "Eclipse END", "_eclipse_end_sound_thread",
+        _player=_player, _winsound=_winsound)
 
 
 def parse_version(value):
@@ -3661,8 +3774,21 @@ def load_template(filename: str, base_dir=None):
     base = Path(base_dir) if base_dir is not None else BASE_DIR
     path = base / filename
     if not path.exists():
-        return None
-    return cv2.imread(str(path), cv2.IMREAD_COLOR)
+        # 1.2.2: fall back to bundled defaults (frozen _MEIPASS or
+        # installed defaults/) so auto-hide works even if seeding
+        # was blocked / an old install left templates missing.
+        alt = defaults_dir(base) / Path(filename).name
+        if alt.exists():
+            path = alt
+        else:
+            return None
+    # imread fails on non-ASCII Windows paths; decode via bytes.
+    try:
+        import numpy as np
+        data = np.fromfile(str(path), dtype=np.uint8)
+        return cv2.imdecode(data, cv2.IMREAD_COLOR)
+    except Exception:
+        return cv2.imread(str(path), cv2.IMREAD_COLOR)
 
 
 def load_ui_templates(cfg: dict, base_dir=None, log=print) -> dict:
@@ -5076,7 +5202,7 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     slider("READY sound volume", "ready_sound_volume", 0.0, 1.0, 0.05)
     tk.Label(inner, text="READY sound").grid(row=row, column=0,
                                              sticky="w", padx=10)
-    # Dropdown (1.1.4, 8 sounds 1.1.6): label shown, config
+    # Dropdown: label shown, config
     # value (e.g. shadow_whisper) saved live via reverse map.
     _sound_labels = READY_SOUND_LABELS
     _label_to_key = {v: k for k, v in _sound_labels.items()}
@@ -5085,7 +5211,7 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
 
     def choose_sound(_selected=None):
         cfg["ready_sound"] = _label_to_key.get(
-            sound_var.get(), "chime")
+            sound_var.get(), "shadow_whisper")
         print(f"[info] setting ready_sound={cfg['ready_sound']}")
         prewarm_ready_sound(cfg)
         persist()
@@ -5138,6 +5264,46 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
     colour_row("READY flash colour",
                lambda: cfg.get("ready_flash_colour", "#FFF3A0"),
                lambda c: cfg.__setitem__("ready_flash_colour", c))
+    # Eclipse END sound: same 12 choices as READY (1.2.3).
+    heading("Eclipse END alert")
+    end_sound_on = tk.BooleanVar(
+        value=bool(cfg.get("eclipse_end_sound_enabled", True)))
+
+    def toggle_end_sound():
+        cfg["eclipse_end_sound_enabled"] = bool(end_sound_on.get())
+        print(f"[info] setting eclipse_end_sound_enabled="
+              f"{cfg['eclipse_end_sound_enabled']}")
+        changed()
+
+    tk.Checkbutton(inner, text="Play sound when Eclipse ends",
+                   variable=end_sound_on,
+                   command=toggle_end_sound).grid(
+        row=row, column=0, columnspan=3, sticky="w", padx=10)
+    row += 1
+    slider("Eclipse END sound volume", "eclipse_end_sound_volume",
+           0.0, 1.0, 0.05)
+    tk.Label(inner, text="Eclipse END sound").grid(
+        row=row, column=0, sticky="w", padx=10)
+    _end_labels = ECLIPSE_END_SOUND_LABELS
+    _end_label_to_key = {v: k for k, v in _end_labels.items()}
+    end_sound_var = tk.StringVar(
+        value=_end_labels[eclipse_end_sound_name(cfg)])
+
+    def choose_end_sound(_selected=None):
+        cfg["eclipse_end_sound"] = _end_label_to_key.get(
+            end_sound_var.get(), "soul_release")
+        print(f"[info] setting eclipse_end_sound="
+              f"{cfg['eclipse_end_sound']}")
+        prewarm_eclipse_end_sound(cfg)
+        persist()
+
+    tk.OptionMenu(inner, end_sound_var, *_end_labels.values(),
+                  command=choose_end_sound).grid(
+        row=row, column=1, sticky="w")
+    tk.Button(inner, text="Test end sound",
+              command=lambda: play_eclipse_end_sound(cfg)).grid(
+        row=row, column=2, sticky="w", padx=(0, 10))
+    row += 1
     # Updates + autostart
     section("General")
     heading("Updates & startup")
@@ -5750,6 +5916,7 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
              "last_tick_ms": 0.0, "shade_ms": 0.0, "ui_check_ms": 0.0,
              "last_ui_check": 0.0,
              "ready_tracker": ReadyTransitionTracker(),
+             "eclipse_end_tracker": EclipseEndTransitionTracker(),
              "calibration": CalibrationSession(),
              "prev_eclipse_display": None,
              "tray_icon": None, "hotkey_listener": None,
@@ -5890,6 +6057,7 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
           f"{cfg.get('buff_region')}")
     show_overlay()
     prewarm_ready_sound(cfg)
+    prewarm_eclipse_end_sound(cfg)
     print("[info] overlay starts VISIBLE (F10 reset; PoE-only/UI "
           "auto-hide resume after PoE 2 is first focused)")
     state["position_tracking_ready"] = True
@@ -6489,6 +6657,12 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                 root.update_idletasks()
                 if _fired["sound"]:
                     play_ready_sound(cfg)
+            # Eclipse END cue: ACTIVE -> charging/ready, once,
+            # cooldown in tracker; async pre-synthesized sound.
+            if state["eclipse_end_tracker"].update(display, now, cfg):
+                print("[info] Eclipse END cue fired: sound=True")
+                root.update_idletasks()
+                play_eclipse_end_sound(cfg)
 
             # Debug: every ~2s save the number crop + print exact values
             # Stephane can paste back (OCR raw, Eclipse yellow/glory).
@@ -6564,7 +6738,10 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
     print(f"[info] v1.1 settings: ready_sound="
           f"{cfg.get('ready_sound_enabled')} "
           f"({ready_sound_name(cfg)}, vol="
-          f"{cfg.get('ready_sound_volume')}) hide_when_ui_open="
+          f"{cfg.get('ready_sound_volume')}) eclipse_end_sound="
+          f"{cfg.get('eclipse_end_sound_enabled')} "
+          f"({eclipse_end_sound_name(cfg)}, vol="
+          f"{cfg.get('eclipse_end_sound_volume')}) hide_when_ui_open="
           f"{cfg.get('hide_when_ui_open')} "
           f"ui_heuristic_enabled={ui_heuristic_enabled(cfg)} "
           f"ui_panel_threshold="
@@ -8011,6 +8188,43 @@ def run_self_test() -> int:
                            meipass=str(Path(_tmp3) / "bundled"))
               == _base / "defaults")
 
+    
+    # 1.2.2 frozen-install simulation: empty install dir + bundled
+    # defaults in a fake _MEIPASS; seed, repair old zero-region
+    # config, templates must load and regions be valid.
+    import tempfile as _tf2
+    with _tf2.TemporaryDirectory() as _td:
+        _install = Path(_td) / "install"; _install.mkdir()
+        _meipass = Path(_td) / "_MEIPASS"
+        shutil.copytree(BASE_DIR / "defaults", _meipass / "defaults")
+        _seeded122 = seed_defaults(base_dir=_install,
+                                defaults=_meipass / "defaults",
+                                log=lambda *a: None)
+        _cfg = load_config(_install / "config.json")
+        _tpls = load_ui_templates(_cfg, base_dir=_install,
+                                  log=lambda *a: None)
+        check("1.2.2 frozen seed: ui templates+regions ready",
+              all(f"ui_{n}.png" in _seeded122 for n in UI_TEMPLATE_NAMES)
+              and all(_tpls[f"ui_{n}"] is not None
+                      and _ui_region_valid(_cfg, n, _tpls[f"ui_{n}"])
+                      for n in UI_TEMPLATE_NAMES)
+              and _cfg["hide_when_ui_open"] is True)
+        _old = json.loads((_install / "config.json").read_text())
+        for _n in UI_TEMPLATE_NAMES:
+            _old[f"ui_{_n}_region"] = {"x": 0, "y": 0, "w": 0, "h": 0}
+        (_install / "config.json").write_text(json.dumps(_old))
+        _filled = repair_ui_calibration(
+            _install / "config.json", defaults=_meipass / "defaults",
+            log=lambda *a: None)
+        _cfg2 = load_config(_install / "config.json")
+        check("1.2.2 old config zero ui regions repaired",
+              len(_filled) == 7 and all(
+                  _ui_region_valid(_cfg2, n, _tpls[f"ui_{n}"])
+                  for n in UI_TEMPLATE_NAMES))
+        shutil.copytree(_meipass / "defaults", _install / "defaults")
+        (_install / "ui_inventory.png").unlink()
+        check("1.2.2 template fallback to installed defaults/",
+              load_template("ui_inventory.png", _install) is not None)
 
     # --- 1.2.0 prompted update (Update now / Later, mocks) ---
     _rel = {"tag_name": "v9.9.9", "html_url": "https://example/r",
@@ -8053,7 +8267,7 @@ def run_self_test() -> int:
           and "ready_pulse_style" not in globals()
           and _ncfg["hide_when_ui_open"] is True
           and _ncfg["check_updates_on_startup"] is False
-          and APP_VERSION == "1.2.1"
+          and APP_VERSION == "1.2.3"
           and _ncfg["ui_heuristic_enabled"] is False)
     check("F10 manual override beats UI-hide, Settings beats manual",
           resolve_overlay_visibility(True, False, ui_hidden=False) is False
@@ -8078,32 +8292,113 @@ def run_self_test() -> int:
               "ready", 10.0, dict(_ncfg, ready_sound_enabled=False,
                                   ready_flash_enabled=False))
           == {"sound": False, "flash": False})
-    _wav = make_tone_wav_bytes("chime", 0.5)
-    _wav_quiet = make_tone_wav_bytes("ding", 0.0)
+    # 1.2.2-debug: Eclipse END sound, same choices, own settings.
+    _et = EclipseEndTransitionTracker()
+    _end_played = []
+    _ok_end = play_eclipse_end_sound(
+        dict(_ncfg, eclipse_end_sound="Deep Gong",
+             eclipse_end_sound_volume=0.35),
+        _player=lambda d: _end_played.append(d))
+    if _eclipse_end_sound_thread is not None:
+        _eclipse_end_sound_thread.join(timeout=5)
+    check("1.2.3 Eclipse END: defaults ON Soul Release, async",
+          _ncfg["eclipse_end_sound_enabled"] is True
+          and _ncfg["eclipse_end_sound"] == "soul_release"
+          and _ncfg["eclipse_end_sound_volume"] == 0.35
+          and eclipse_end_sound_name({}) == "soul_release"
+          and eclipse_end_sound_name(
+              {"eclipse_end_sound": "junk"}) == "soul_release"
+          and eclipse_end_sound_name(
+              {"eclipse_end_sound": "Void Implosion"})
+          == "void_implosion"
+          and _ok_end is True and len(_end_played) == 1
+          and _end_played[0][:4] == b"RIFF"
+          and "Test end sound" in __import__("inspect").getsource(
+              open_settings_window)
+          and "eclipse_end_sound_enabled" in __import__(
+              "inspect").getsource(open_settings_window))
+    check("1.2.2-debug Eclipse END: ACTIVE->charging/ready once",
+          _et.update("charging", 0.0, _ncfg) is False
+          and _et.update("active", 1.0, _ncfg) is False
+          and _et.update("active", 2.0, _ncfg) is False
+          and _et.update("charging", 3.0, _ncfg) is True
+          and _et.update("charging", 4.0, _ncfg) is False
+          and _et.update("active", 4.5, _ncfg) is False
+          and _et.update("ready", 5.5, _ncfg) is True
+          and _et.update("ready", 6.0, _ncfg) is False)
+    _et2 = EclipseEndTransitionTracker()
+    check("1.2.2-debug Eclipse END: cooldown/toggle/unknown",
+          _et2.update("active", 0.0, _ncfg) is False
+          and _et2.update("charging", 1.0, _ncfg) is True
+          and _et2.update("active", 1.5, _ncfg) is False
+          and _et2.update("charging", 2.0, _ncfg) is False
+          and _et2.update("active", 2.5, _ncfg) is False
+          and _et2.update("unknown", 4.0, _ncfg) is False
+          and _et2.update("active", 5.0, _ncfg) is False
+          and _et2.update("charging", 6.0, dict(
+              _ncfg, eclipse_end_sound_enabled=False)) is False)
+    # End-only sounds 1-5: synth, labels, dropdown composition.
+    _end_ok = True
+    for _sn, _sdur in {"shadow_dissipate": 1.2,
+                       "soul_release": 1.3}.items():
+        _b = make_tone_wav_bytes(_sn, 0.5)
+        _b0 = make_tone_wav_bytes(_sn, 0.0)
+        import struct as _st_end
+        _s = _st_end.unpack(f"<{(len(_b) - 44) // 2}h", _b[44:])
+        _end_ok = _end_ok and (
+            _b[:4] == b"RIFF"
+            and abs((len(_b) - 44) / 2 / 22050 - _sdur) < 0.02
+            and set(_b0[44:]) <= {0} and max(abs(v) for v in _s) > 5000
+            and _b == make_tone_wav_bytes(_sn, 0.5)  # deterministic
+            and eclipse_end_sound_name(
+                {"eclipse_end_sound": _sn}) == _sn)
+    _labels12 = ["Void Implosion", "Void Implosion (2)",
+                 "Shadow Whisper", "Shadow Whisper (2)",
+                 "Soul Release", "Soul Release (2)",
+                 "Eclipse Shadow Surge", "Eclipse Shadow Surge (2)",
+                 "Blade Unsheathe", "Blade Unsheathe (2)",
+                 "Shadow Dissipate", "Shadow Dissipate (2)"]
+    check("1.2.3 sounds: 6 + reversed (2), both dropdowns",
+          _end_ok
+          and list(READY_SOUND_LABELS.values()) == _labels12
+          and list(ECLIPSE_END_SOUND_LABELS.values()) == _labels12
+          and len(READY_SOUNDS) == 12
+          and ready_sound_name({"ready_sound": "Void Implosion (2)"})
+          == "void_implosion_2"
+          and eclipse_end_sound_name(
+              {"eclipse_end_sound": "Soul Release (2)"})
+          == "soul_release_2"
+          and ready_sound_name({"ready_sound": "chime"})
+          == "shadow_whisper"
+          and eclipse_end_sound_name(
+              {"eclipse_end_sound": "eclipse_fade"}) == "soul_release")
+    _wav = make_tone_wav_bytes("shadow_whisper", 0.5)
+    _wav_quiet = make_tone_wav_bytes("blade_unsheathe", 0.0)
     check("generated WAV tones: header, volume scales samples",
           _wav[:4] == b"RIFF" and len(_wav) > 5000
           and set(_wav_quiet[44:]) <= {0}
-          and ready_sound_name({"ready_sound": "junk"}) == "chime"
+          and ready_sound_name({"ready_sound": "junk"}) == "shadow_whisper"
           and play_ready_sound(_ncfg) is (sys.platform == "win32"))
-    _whoosh = make_tone_wav_bytes("whoosh", 0.5)
-    _whoosh_quiet = make_tone_wav_bytes("whoosh", 0.0)
-    _whoosh_loud = make_tone_wav_bytes("whoosh", 1.0)
+    _rev = make_tone_wav_bytes("void_implosion_2", 0.5)
+    _fwd = make_tone_wav_bytes("void_implosion", 0.5)
+    _rev_quiet = make_tone_wav_bytes("void_implosion_2", 0.0)
+    _rev_loud = make_tone_wav_bytes("void_implosion_2", 1.0)
     import struct as _struct
-    _ws = _struct.unpack(
-        f"<{(len(_whoosh) - 44) // 2}h", _whoosh[44:])
-    _ws_loud = _struct.unpack(
-        f"<{(len(_whoosh_loud) - 44) // 2}h", _whoosh_loud[44:])
-    check("READY whoosh: generated noise sweep, volume applies",
-          _whoosh[:4] == b"RIFF" and len(_whoosh) > 15000
-          and set(_whoosh_quiet[44:]) <= {0}
-          and max(abs(v) for v in _ws) > 5000
-          and max(abs(v) for v in _ws_loud)
-          > max(abs(v) for v in _ws) * 1.8
-          and ready_sound_name({"ready_sound": "whoosh"}) == "whoosh"
-          and ready_sound_name({}) == "chime")
+    _rs = _struct.unpack(f"<{(len(_rev) - 44) // 2}h", _rev[44:])
+    _fs = _struct.unpack(f"<{(len(_fwd) - 44) // 2}h", _fwd[44:])
+    _rs_loud = _struct.unpack(
+        f"<{(len(_rev_loud) - 44) // 2}h", _rev_loud[44:])
+    check("1.2.3 reversed (2): exact reverse, volume applies",
+          _rev[:4] == b"RIFF" and len(_rev) == len(_fwd)
+          and _rs == tuple(reversed(_fs))
+          and set(_rev_quiet[44:]) <= {0}
+          and max(abs(v) for v in _rs_loud)
+          > max(abs(v) for v in _rs) * 1.8
+          and ready_sound_name({"ready_sound": "void_implosion_2"})
+          == "void_implosion_2"
+          and ready_sound_name({}) == "shadow_whisper")
     # 1.1.6: four auditioned sounds, synthesized in code.
-    _new_sounds = {"shadow_whisper": 0.9, "blade_unsheathe": 0.6,
-                   "deep_gong": 1.0, "power_up": 0.7}
+    _new_sounds = {"shadow_whisper": 0.9, "blade_unsheathe": 0.6}
     _sounds_ok = True
     for _sn, _sdur in _new_sounds.items():
         _b = make_tone_wav_bytes(_sn, 0.5)
@@ -8120,16 +8415,13 @@ def run_self_test() -> int:
             > max(abs(v) for v in _s) * 1.8
             and _b == make_tone_wav_bytes(_sn, 0.5)  # deterministic
             and ready_sound_name({"ready_sound": _sn}) == _sn)
-    check("1.1.6 READY sounds: whisper/blade/gong/power-up synth",
+    check("READY sounds: whisper/blade synth",
           _sounds_ok
-          and list(READY_SOUND_LABELS.values()) == [
-              "Chime", "Ding", "Low", "Whoosh", "Shadow Whisper",
-              "Blade Unsheathe", "Deep Gong", "Power-Up",
-              "Void Implosion", "Eclipse Shadow Surge"]
+          and list(READY_SOUND_LABELS.values()) == _labels12
           and ready_sound_name(
               {"ready_sound": "Shadow Whisper"}) == "shadow_whisper"
           and ready_sound_name(
-              {"ready_sound": "power-up"}) == "power_up")
+              {"ready_sound": "power_up"}) == "shadow_whisper")
     # 1.1.15: Void Implosion + Eclipse Shadow Surge synth, flash.
     _deep_ok = True
     for _sn, _sdur in {"void_implosion": 1.3,
@@ -8886,6 +9178,15 @@ def main(argv=None) -> int:
                         help="open the Settings window on startup "
                              "(also: tray icon / right-click / F9)")
     args = parser.parse_args(argv)
+    if sys.platform.startswith("win"):
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+        except Exception:
+            try:
+                ctypes.windll.user32.SetProcessDPIAware()
+            except Exception:
+                pass
     setup_frozen_logging(want_console=bool(
         args.debug or args.self_test or args.calibrate
         or args.tray_test))
@@ -8898,6 +9199,7 @@ def main(argv=None) -> int:
     # (author's calibration). Never overwrites existing user files.
     seed_defaults()
     repair_placeholder_config()
+    repair_ui_calibration()
     if args.screenshot:
         take_screenshot()
         return 0

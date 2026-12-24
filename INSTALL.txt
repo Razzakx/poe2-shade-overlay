@@ -209,11 +209,20 @@ Notes
 - To uninstall: quit from the tray, delete the folder. Tesseract
   can be uninstalled separately from Windows Settings if you want.
 
-v1.2.1 (2026-12-24): RELEASE. Stephane's current settings are
+v1.2.3 (2026-12-24): RELEASE. Eclipse END sound added; READY and
+END share the same 12 sounds (Void Implosion, Shadow Whisper,
+Soul Release, Eclipse Shadow Surge, Blade Unsheathe, Shadow
+Dissipate, each also reversed with a " (2)" suffix). Stephane's
+current settings are the defaults (READY = Shadow Whisper (2),
+END = Shadow Dissipate). Download PoE2ShadeOverlay-Setup-1.2.3.exe
+from GitHub Releases and run it. Upgrading never overwrites your
+existing config.json/templates.
+
+v1.2.2 (2026-12-24): RELEASE. Stephane's current settings are
 the defaults for everyone: first run seeds his config, templates
 (incl. all seven auto-hide windows) and digits 1-7 automatically.
 Upgrading never overwrites your existing config.json/templates.
-Download PoE2ShadeOverlay-Setup-1.2.1.exe from GitHub Releases
+Download PoE2ShadeOverlay-Setup-1.2.2.exe from GitHub Releases
 and run it. No Python needed; install Tesseract (step 2) only.
 
 Updates: Settings > General > Check for updates. If a newer

@@ -1,5 +1,5 @@
 @echo off
-REM Build PoE2ShadeOverlay-Setup-1.2.1.exe (run on Windows).
+REM Build PoE2ShadeOverlay-Setup-1.2.3.exe (run on Windows).
 REM Needs: Python 3.12 (PATH) + Inno Setup 6 (free):
 REM   https://jrsoftware.org/isinfo.php
 REM Double-click, wait, installer lands in dist\.
@@ -28,8 +28,8 @@ echo Building installer with %ISCC% ...
 if errorlevel 1 goto :fail
 
 echo.
-echo Done: %CD%\dist\PoE2ShadeOverlay-Setup-1.2.1.exe
-echo Upload that file to GitHub Releases (tag v1.2.1) alongside
+echo Done: %CD%\dist\PoE2ShadeOverlay-Setup-1.2.3.exe
+echo Upload that file to GitHub Releases (tag v1.2.3) alongside
 echo the portable dist\PoE2ShadeOverlay.exe if you like.
 echo.
 pause
