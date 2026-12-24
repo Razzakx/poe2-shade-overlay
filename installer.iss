@@ -14,7 +14,7 @@
 
 #define AppName "PoE2 Shade Overlay"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.2.0"
+  #define MyAppVersion "1.2.1"
 #endif
 #define AppVersion MyAppVersion
 #define AppExe "PoE2ShadeOverlay.exe"

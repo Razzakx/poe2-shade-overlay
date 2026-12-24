@@ -199,8 +199,8 @@ def seed_defaults(base_dir=None, defaults=None, log=print) -> list:
 # Bump on every shipped fix; printed at startup so it's obvious whether
 # the newest overlay.py is actually the one running (2026-12-23: a stale
 # copy kept producing the old 38x22 truncated number crop).
-APP_VERSION = "1.2.0"
-OVERLAY_VERSION = "1.2.0 (2026-12-24)"
+APP_VERSION = "1.2.1"
+OVERLAY_VERSION = "1.2.1 (2026-12-24)"
 # Settings window tabs, in display order (1.1.8 tidy-up).
 SETTINGS_SECTIONS = ("Display", "Eclipse", "Shades", "Auto-hide",
                      "Calibration", "General")
@@ -7218,13 +7218,13 @@ def run_self_test() -> int:
     check("frozen base dir is exe folder, not _MEIPASS",
           app_base_dir(frozen=True,
                        executable="/games/overlay/PoE2ShadeOverlay.exe")
-          == Path("/games/overlay")
+          == Path("/games/overlay").resolve()
           and resource_dir(frozen=True, meipass="/tmp/_MEI123")
           == Path("/tmp/_MEI123"))
     check("source base dir is overlay.py folder",
           app_base_dir(frozen=False,
                        source_file="/poe2-shade-overlay/overlay.py")
-          == Path("/poe2-shade-overlay"))
+          == Path("/poe2-shade-overlay").resolve())
     # Settings config round-trip: appearance + per-Shade colours survive
     # save -> load, and merge over an older config without them.
     with _tf.TemporaryDirectory() as _tmp2:
@@ -7941,7 +7941,7 @@ def run_self_test() -> int:
           and _pos_cfg["overlay_y"] == 210 and _saved == [])
     _scheduled[-1][1]()         # debounce timer fires
     check("position saver: debounced flush saves final spot + logs",
-          _saved == [(520, 210, "/mock/config.json")]
+          _saved == [(520, 210, str(Path("/mock/config.json")))]
           and _ps.last_saved == (520, 210)
           and any("saved overlay position 520,210" in m for m in _logs))
     _ps.note(900, 100, schedule=False)
@@ -8053,7 +8053,7 @@ def run_self_test() -> int:
           and "ready_pulse_style" not in globals()
           and _ncfg["hide_when_ui_open"] is True
           and _ncfg["check_updates_on_startup"] is False
-          and APP_VERSION == "1.2.0"
+          and APP_VERSION == "1.2.1"
           and _ncfg["ui_heuristic_enabled"] is False)
     check("F10 manual override beats UI-hide, Settings beats manual",
           resolve_overlay_visibility(True, False, ui_hidden=False) is False

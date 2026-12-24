@@ -7,7 +7,7 @@ from here (existing user files are NEVER overwritten, including on
 upgrade). The exe bundles this folder via `overlay.spec` datas.
 
 **Status: Stephane's current settings** (uploaded 2026-12-24 for
-the v1.2.0 release): `default_config.json` is his saved config
+the v1.2.1 release): `default_config.json` is his saved config
 (debug flipped off for release; `--debug` still enables it), plus
 his Shade/Eclipse templates, seven auto-hide templates and digit
 templates 1-7. Settings > General > "Restore my default settings"

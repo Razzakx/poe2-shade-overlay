@@ -1,7 +1,7 @@
 # Build PoE2ShadeOverlay.exe + installer on GitHub's Windows runner.
 #
 # Release flow (maintainer): bump APP_VERSION in overlay.py, commit,
-# then:  git tag v1.2.0 && git push origin v1.2.0
+# then:  git tag v1.2.1 && git push origin v1.2.1
 # This workflow builds the exe + Inno Setup installer and attaches
 # both to the GitHub Release for that tag. Users just download the
 # installer from Releases - no Python, no build.bat.

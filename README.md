@@ -729,7 +729,7 @@ digits).
   match scores may dip — lower `eclipse_active_match_threshold` if ACTIVE
   drops out, raise it if it false-triggers on other buffs.
 
-## v1.2.0 (2026-12-24): release — Stephane's settings are the defaults
+## v1.2.1 (2026-12-24): release — Stephane's settings are the defaults
 
 First release build. Stephane confirmed everything works in game.
 His current settings/calibration (colours, per-Shade colours +
@@ -738,8 +738,8 @@ regions, all seven auto-hide templates + regions, digit templates
 1-7) are baked into `defaults/` and seed automatically on first
 run for everyone who downloads it. Existing `config.json`/
 templates are never overwritten on upgrade. Maintainer release:
-commit, then tag `v1.2.0` and push the tag — GitHub Actions builds
-`PoE2ShadeOverlay.exe` + `PoE2ShadeOverlay-Setup-1.2.0.exe` and
+commit, then tag `v1.2.1` and push the tag — GitHub Actions builds
+`PoE2ShadeOverlay.exe` + `PoE2ShadeOverlay-Setup-1.2.1.exe` and
 attaches both to the GitHub Release. Users download the Setup exe
 from Releases; no Python needed (Tesseract only).
 

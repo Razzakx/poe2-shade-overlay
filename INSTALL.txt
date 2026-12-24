@@ -209,11 +209,11 @@ Notes
 - To uninstall: quit from the tray, delete the folder. Tesseract
   can be uninstalled separately from Windows Settings if you want.
 
-v1.2.0 (2026-12-24): RELEASE. Stephane's current settings are
+v1.2.1 (2026-12-24): RELEASE. Stephane's current settings are
 the defaults for everyone: first run seeds his config, templates
 (incl. all seven auto-hide windows) and digits 1-7 automatically.
 Upgrading never overwrites your existing config.json/templates.
-Download PoE2ShadeOverlay-Setup-1.2.0.exe from GitHub Releases
+Download PoE2ShadeOverlay-Setup-1.2.1.exe from GitHub Releases
 and run it. No Python needed; install Tesseract (step 2) only.
 
 Updates: Settings > General > Check for updates. If a newer
