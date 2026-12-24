@@ -199,8 +199,8 @@ def seed_defaults(base_dir=None, defaults=None, log=print) -> list:
 # Bump on every shipped fix; printed at startup so it's obvious whether
 # the newest overlay.py is actually the one running (2026-12-23: a stale
 # copy kept producing the old 38x22 truncated number crop).
-APP_VERSION = "1.2.3"
-OVERLAY_VERSION = "1.2.3 (2026-12-24)"
+APP_VERSION = "1.2.4"
+OVERLAY_VERSION = "1.2.4 (2026-12-24)"
 # Settings window tabs, in display order (1.1.8 tidy-up).
 SETTINGS_SECTIONS = ("Display", "Eclipse", "Shades", "Auto-hide",
                      "Calibration", "General")
@@ -2010,10 +2010,88 @@ def download_update_installer(url, dest_dir=None, opener=None):
 
 
 def installer_command(path):
-    """Inno Setup quiet install; [Run] entry relaunches the app.
-    Existing config.json/templates are not touched by installer."""
+    """Inno Setup quiet install command (run by the update helper).
+
+    1.2.4: /NOCLOSEAPPLICATIONS - never let Inno force-close the
+    running onefile exe. Force-closing it mid-extraction left the
+    relaunched copy unable to load python312.dll from its _MEI temp
+    folder ("Failed to load Python DLL ... _MEI...\\python312.dll").
+    The helper waits for this process to exit cleanly first, runs
+    the installer, then relaunches the installed exe itself; the
+    installer's [Run] entry is skipifsilent so it cannot relaunch
+    anything mid-install. Existing config/templates are untouched.
+    """
     return [str(path), "/SILENT", "/SUPPRESSMSGBOXES",
-            "/NORESTART", "/CLOSEAPPLICATIONS"]
+            "/NORESTART", "/NOCLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS"]
+
+
+def update_helper_script(installer_path, exe_path, pid) -> str:
+    """Batch helper: wait for overlay exit -> install -> relaunch.
+
+    Detached from the overlay so it survives the overlay quitting.
+    Waits for our PID, then until no PoE2ShadeOverlay.exe remains
+    (onefile bootloader parent + child both gone, _MEI temp fully
+    cleaned), capped ~60s so a stuck process cannot hang forever.
+    """
+    inst = str(installer_path).replace('"', "")
+    exe = str(exe_path).replace('"', "")
+    flags = " ".join(installer_command(inst)[1:])
+    return (
+        "@echo off\r\n"
+        "setlocal\r\n"
+        f'set "PID={int(pid)}"\r\n'
+        f'set "INSTALLER={inst}"\r\n'
+        f'set "EXE={exe}"\r\n'
+        "set /a TRIES=0\r\n"
+        ":waitpid\r\n"
+        'tasklist /FI "PID eq %PID%" /NH 2>nul | find "%PID%" >nul\r\n'
+        "if errorlevel 1 goto waitimage\r\n"
+        "set /a TRIES+=1\r\n"
+        "if %TRIES% GEQ 120 goto install\r\n"
+        "timeout /t 1 /nobreak >nul\r\n"
+        "goto waitpid\r\n"
+        ":waitimage\r\n"
+        "set /a TRIES=0\r\n"
+        ":waitimage_loop\r\n"
+        'tasklist /FI "IMAGENAME eq PoE2ShadeOverlay.exe" /NH 2>nul '
+        '| find /I "PoE2ShadeOverlay.exe" >nul\r\n'
+        "if errorlevel 1 goto install\r\n"
+        "set /a TRIES+=1\r\n"
+        "if %TRIES% GEQ 60 goto install\r\n"
+        "timeout /t 1 /nobreak >nul\r\n"
+        "goto waitimage_loop\r\n"
+        ":install\r\n"
+        # Small settle delay so _MEI temp cleanup finishes.
+        "timeout /t 2 /nobreak >nul\r\n"
+        f'"%INSTALLER%" {flags}\r\n'
+        'if exist "%EXE%" start "" "%EXE%"\r\n'
+        'del "%~f0"\r\n'
+    )
+
+
+def launch_update_helper(installer_path, exe_path=None, pid=None,
+                         popen_fn=None, write_fn=None):
+    """Write + spawn the detached update helper. Returns helper Path."""
+    import tempfile
+    exe = exe_path or sys.executable
+    script = update_helper_script(installer_path, exe,
+                                  os.getpid() if pid is None else pid)
+    helper = Path(tempfile.gettempdir()) / "poe2-overlay-update.bat"
+    if write_fn is not None:
+        write_fn(helper, script)
+    else:
+        helper.write_text(script, encoding="ascii", errors="replace")
+    cmd = ["cmd", "/c", "start", "", "/min", str(helper)]
+    if popen_fn is not None:
+        popen_fn(cmd)
+    else:
+        import subprocess
+        flags = 0
+        if sys.platform == "win32":
+            flags = (getattr(subprocess, "DETACHED_PROCESS", 0)
+                     | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        subprocess.Popen(cmd, close_fds=True, creationflags=flags)
+    return helper
 
 
 def perform_update(result, prompt_fn, download_fn=None, run_fn=None,
@@ -2029,12 +2107,13 @@ def perform_update(result, prompt_fn, download_fn=None, run_fn=None,
             raise OSError("no installer asset in release")
         path = (download_fn or download_update_installer)(
             result["asset_url"])
-        cmd = installer_command(path)
+        # 1.2.4: detached helper waits for us to quit cleanly, then
+        # installs, then relaunches. Never run Inno against the live
+        # onefile exe (python312.dll _MEI failure).
         if run_fn is not None:
-            run_fn(cmd)
+            run_fn(installer_command(path))
         else:
-            import subprocess
-            subprocess.Popen(cmd, close_fds=True)
+            launch_update_helper(path)
     except Exception as exc:
         print(f"[warn] update install failed, opening Releases: {exc}")
         if open_fn is not None:
@@ -2042,9 +2121,9 @@ def perform_update(result, prompt_fn, download_fn=None, run_fn=None,
         else:
             __import__("webbrowser").open(result.get("url") or RELEASES_URL)
         return "fallback"
-    print("[info] update installer launched; quitting so it can "
-          "replace the exe (config/templates preserved, installer "
-          "relaunches the app)")
+    print("[info] update helper launched; quitting cleanly - helper "
+          "waits for exit, installs silently, then relaunches "
+          "(config/templates preserved)")
     if quit_fn is not None:
         quit_fn()
     return "installing"
@@ -4184,11 +4263,17 @@ def next_manual_visibility(manual_visibility, currently_visible):
 
 
 def make_tray_icon_image(size: int = 64):
-    """Programmatic tray icon: purple orb, gold ring + diamond.
-
-    Generated with Pillow at runtime - no .ico file to ship/lose.
-    """
+    """Tray icon: Stephane's Seven Shades icon (icon.png, bundled
+    in the exe / next to overlay.py), resized; programmatic
+    purple-orb fallback if the file is missing/unreadable."""
     from PIL import Image, ImageDraw
+    for cand in (resource_dir() / "icon.png", BASE_DIR / "icon.png"):
+        try:
+            if cand.is_file():
+                return Image.open(cand).convert("RGBA").resize(
+                    (size, size), Image.LANCZOS)
+        except Exception:
+            pass
 
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
@@ -5327,7 +5412,7 @@ def open_settings_window(root, cfg: dict, apply_style, launch_calibration,
                 if result["status"] == "update":
                     prompt_and_maybe_update(
                         result, parent=win,
-                        quit_fn=lambda: win.winfo_toplevel().destroy(),
+                        quit_fn=lambda: root.after(0, root.destroy),
                         status_fn=lambda t: update_status.config(text=t))
             try:
                 win.after(0, _show)
@@ -6761,7 +6846,8 @@ def run_overlay(cfg: dict, open_settings_on_start: bool = False) -> None:
                 def _notify():
                     try:
                         prompt_and_maybe_update(
-                            result, quit_fn=root.destroy)
+                            result,
+                            quit_fn=lambda: root.after(0, root.destroy))
                     except Exception:
                         pass
                 root.after(0, _notify)
@@ -8256,6 +8342,29 @@ def run_self_test() -> int:
           and check_for_update(fetcher=lambda u: _rel,
                                current="9.9.9")["status"] == "current")
 
+    # --- 1.2.4 update helper + icon ---
+    _script = update_helper_script(r"C:\Temp\Setup.exe",
+                                   r"C:\App\PoE2ShadeOverlay.exe", 4242)
+    _spawned = []
+    _helper = launch_update_helper(
+        r"C:\Temp\Setup.exe", exe_path=r"C:\App\PoE2ShadeOverlay.exe",
+        pid=4242, popen_fn=lambda c: _spawned.append(c),
+        write_fn=lambda p, t: _spawned.append((str(p), t)))
+    check("1.2.4 update helper waits exit, no force-close, relaunches",
+          "/NOCLOSEAPPLICATIONS" in installer_command("x")
+          and "/CLOSEAPPLICATIONS" not in installer_command("x")
+          and 'PID eq %PID%' in _script and "4242" in _script
+          and "IMAGENAME eq PoE2ShadeOverlay.exe" in _script
+          and _script.index(":waitpid") < _script.index(":install")
+          and '"%INSTALLER%" /SILENT' in _script
+          and 'start "" "%EXE%"' in _script
+          and _spawned[1][:3] == ["cmd", "/c", "start"]
+          and str(_helper).endswith("poe2-overlay-update.bat"))
+    check("1.2.4 icon files present (ico + png)",
+          (BASE_DIR / "overlay.ico").is_file()
+          and (BASE_DIR / "icon.png").is_file()
+          and (BASE_DIR / "overlay.ico").stat().st_size > 1000)
+
     # --- v1.1.0: F10 / sound / UI-hide / updates ---
     _ncfg = load_config(Path("/nonexistent-config.json"))
     check("1.1.10 defaults: F10, sound ON, no pulse keys, UI-hide ON",
@@ -8267,7 +8376,7 @@ def run_self_test() -> int:
           and "ready_pulse_style" not in globals()
           and _ncfg["hide_when_ui_open"] is True
           and _ncfg["check_updates_on_startup"] is False
-          and APP_VERSION == "1.2.3"
+          and APP_VERSION == "1.2.4"
           and _ncfg["ui_heuristic_enabled"] is False)
     check("F10 manual override beats UI-hide, Settings beats manual",
           resolve_overlay_visibility(True, False, ui_hidden=False) is False

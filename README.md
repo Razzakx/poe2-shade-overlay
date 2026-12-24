@@ -1,5 +1,14 @@
 # PoE 2 Shade + Eclipse Overlay (prototype)
 
+## v1.2.4 (2026-12-24): app icon + update fix
+New Seven Shades app icon on the exe, installer, Start Menu/desktop
+shortcuts and tray. In-app update fixed: the app now quits cleanly
+before the installer runs (no more Python DLL error). NOTE: updating
+TO 1.2.4 from 1.2.3 still uses the old updater — install
+`PoE2ShadeOverlay-Setup-1.2.4.exe` manually once from GitHub Releases;
+in-app updates are safe from 1.2.4 onward. Stephane's settings remain
+the defaults.
+
 ## v1.2.3 (2026-12-24): trimmed sound list + Eclipse END sound
 READY and Eclipse END alerts share the same 12 sounds: Void Implosion,
 Shadow Whisper, Soul Release, Eclipse Shadow Surge, Blade Unsheathe and

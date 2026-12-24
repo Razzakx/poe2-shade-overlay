@@ -10,6 +10,11 @@ Install Tesseract only (step 2), then run the exe.
 Do NOT install Python — it is only for developers building
 the exe from source, never for running it.
 
+
+v1.2.4: new app icon; in-app update fixed. If you are on v1.2.3,
+install PoE2ShadeOverlay-Setup-1.2.4.exe manually once from GitHub
+Releases (the old updater is broken); after that, in-app updates work.
+
 What this is
 ------------
 A small overlay for Path of Exile 2 (Shadow / Eclipse build) that shows:

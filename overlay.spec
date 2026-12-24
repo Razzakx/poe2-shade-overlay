@@ -12,7 +12,8 @@ a = Analysis(
     ["overlay.py"],
     pathex=[],
     binaries=[],
-    datas=[("fixtures", "fixtures"), ("defaults", "defaults")],
+    datas=[("fixtures", "fixtures"), ("defaults", "defaults"),
+           ("icon.png", "."), ("overlay.ico", ".")],
     hiddenimports=["keyboard", "mss", "pytesseract", "PIL.ImageTk",
                    "pystray", "pystray._win32", "PIL.Image",
                    "PIL.ImageDraw"],  # tray icon (programmatic image)
@@ -44,4 +45,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
+    icon="overlay.ico",  # Seven Shades icon (1.2.4)
 )
